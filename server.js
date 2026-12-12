@@ -78,6 +78,18 @@ function safeEqual(a, b) {
 function makeToken() {
   return crypto.randomBytes(32).toString("hex");
 }
+function sessionKey(token) {
+  return crypto.createHmac("sha256", SESSION_SECRET || ADMIN_PASSWORD).update(token).digest("hex");
+}
+function isSameOrigin(req) {
+  const origin = req.headers.origin;
+  if (!origin) return true;
+  try {
+    const parsed = new URL(origin);
+    const host = req.headers["x-forwarded-host"] || req.headers.host;
+    return Boolean(host) && parsed.host.toLowerCase() === String(host).toLowerCase();
+  } catch { return false; }
+}
 function cookieValue(req, name) {
   const header = req.headers.cookie || "";
   const item = header.split(";").map(v => v.trim()).find(v => v.startsWith(name + "="));
@@ -85,7 +97,7 @@ function cookieValue(req, name) {
 }
 function getSession(req) {
   const token = cookieValue(req, "sentinel_session");
-  const session = sessions.get(token);
+  const session = token ? sessions.get(sessionKey(token)) : null;
   if (!session || session.expires < Date.now()) {
     if (token) sessions.delete(token);
     return null;
@@ -115,6 +127,10 @@ const server = http.createServer(async (req, res) => {
   const url = new URL(req.url, "http://localhost");
   if (req.method === "GET" && url.pathname === "/api/health") return json(res, 200, { ok: true, app: "SENTINEL AI" });
 
+  if (["POST", "PUT", "PATCH", "DELETE"].includes(req.method) && !isSameOrigin(req)) {
+    return json(res, 403, { error: "Solicitud rechazada por protección de origen." });
+  }
+
   if (req.method === "POST" && url.pathname === "/api/login") {
     const ip = req.socket.remoteAddress || "unknown";
     const attempt = loginAttempts.get(ip) || { count: 0, until: 0 };
@@ -129,14 +145,15 @@ const server = http.createServer(async (req, res) => {
       }
       loginAttempts.delete(ip);
       const token = makeToken();
-      sessions.set(token, { expires: Date.now() + SESSION_TTL });
-      return json(res, 200, { ok: true }, { "Set-Cookie": `sentinel_session=${encodeURIComponent(token)}; HttpOnly; Secure; SameSite=Strict; Path=/; Max-Age=43200` });
+      sessions.set(sessionKey(token), { expires: Date.now() + SESSION_TTL });
+      const secure = req.socket.encrypted || req.headers["x-forwarded-proto"] === "https" ? " Secure;" : "";
+      return json(res, 200, { ok: true }, { "Set-Cookie": `sentinel_session=${encodeURIComponent(token)}; HttpOnly;${secure} SameSite=Strict; Path=/; Max-Age=43200` });
     } catch (error) { return json(res, 400, { error: error.message }); }
   }
 
   if (req.method === "POST" && url.pathname === "/api/logout") {
     const token = cookieValue(req, "sentinel_session");
-    sessions.delete(token);
+    if (token) sessions.delete(sessionKey(token));
     return json(res, 200, { ok: true }, { "Set-Cookie": "sentinel_session=; HttpOnly; Secure; SameSite=Strict; Path=/; Max-Age=0" });
   }
 
