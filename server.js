@@ -1,0 +1,234 @@
+const http = require("node:http");
+const fs = require("node:fs");
+const path = require("node:path");
+const crypto = require("node:crypto");
+
+loadEnvFile();
+const PORT = Number(process.env.PORT || 3000);
+const ROOT = __dirname;
+const PUBLIC_DIR = path.join(ROOT, "public");
+const DATA_DIR = path.resolve(process.env.DATA_DIR || path.join(ROOT, "data"));
+const DB_FILE = path.join(DATA_DIR, "sentinel.json");
+const ADMIN_PASSWORD = process.env.ADMIN_PASSWORD || "";
+const SESSION_SECRET = process.env.SESSION_SECRET || "";
+const SESSION_TTL = 12 * 60 * 60 * 1000;
+const sessions = new Map();
+const loginAttempts = new Map();
+
+if (!ADMIN_PASSWORD || ADMIN_PASSWORD.length < 12) {
+  console.warn("ATENCIÓN: configurá ADMIN_PASSWORD con al menos 12 caracteres.");
+}
+if (!SESSION_SECRET || SESSION_SECRET.length < 32) {
+  console.warn("ATENCIÓN: configurá SESSION_SECRET con al menos 32 caracteres.");
+}
+
+fs.mkdirSync(DATA_DIR, { recursive: true });
+if (!fs.existsSync(DB_FILE)) {
+  fs.writeFileSync(DB_FILE, JSON.stringify({ investigations: [], findings: [] }, null, 2));
+}
+
+function loadEnvFile() {
+  const file = path.join(__dirname, ".env");
+  if (!fs.existsSync(file)) return;
+  for (const line of fs.readFileSync(file, "utf8").split(/\r?\n/)) {
+    const match = line.match(/^\s*([A-Za-z_][A-Za-z0-9_]*)\s*=\s*(.*)\s*$/);
+    if (match && !process.env[match[1]]) process.env[match[1]] = match[2].replace(/^["']|["']$/g, "");
+  }
+}
+
+function readStore() {
+  try {
+    const value = JSON.parse(fs.readFileSync(DB_FILE, "utf8"));
+    return { investigations: Array.isArray(value.investigations) ? value.investigations : [], findings: Array.isArray(value.findings) ? value.findings : [] };
+  } catch {
+    return { investigations: [], findings: [] };
+  }
+}
+function writeStore(data) {
+  const temp = DB_FILE + ".tmp";
+  fs.writeFileSync(temp, JSON.stringify(data, null, 2), { mode: 0o600 });
+  fs.renameSync(temp, DB_FILE);
+}
+function json(res, status, body, headers = {}) {
+  res.writeHead(status, { "Content-Type": "application/json; charset=utf-8", "Cache-Control": "no-store", "X-Content-Type-Options": "nosniff", ...headers });
+  res.end(JSON.stringify(body));
+}
+function readBody(req) {
+  return new Promise((resolve, reject) => {
+    let raw = "";
+    req.on("data", chunk => {
+      raw += chunk;
+      if (raw.length > 1024 * 1024) {
+        reject(new Error("El cuerpo supera el límite de 1 MB."));
+        req.destroy();
+      }
+    });
+    req.on("end", () => {
+      try { resolve(raw ? JSON.parse(raw) : {}); }
+      catch { reject(new Error("JSON inválido.")); }
+    });
+    req.on("error", reject);
+  });
+}
+function safeEqual(a, b) {
+  const aa = Buffer.from(String(a));
+  const bb = Buffer.from(String(b));
+  return aa.length === bb.length && crypto.timingSafeEqual(aa, bb);
+}
+function makeToken() {
+  return crypto.randomBytes(32).toString("hex");
+}
+function cookieValue(req, name) {
+  const header = req.headers.cookie || "";
+  const item = header.split(";").map(v => v.trim()).find(v => v.startsWith(name + "="));
+  return item ? decodeURIComponent(item.slice(name.length + 1)) : "";
+}
+function getSession(req) {
+  const token = cookieValue(req, "sentinel_session");
+  const session = sessions.get(token);
+  if (!session || session.expires < Date.now()) {
+    if (token) sessions.delete(token);
+    return null;
+  }
+  session.expires = Date.now() + SESSION_TTL;
+  return { token, session };
+}
+function requireAuth(req, res) {
+  if (!getSession(req)) {
+    json(res, 401, { error: "Iniciá sesión para continuar." });
+    return false;
+  }
+  return true;
+}
+function clean(value, max = 5000) {
+  return typeof value === "string" ? value.trim().slice(0, max) : "";
+}
+function id() { return crypto.randomUUID(); }
+function safeText(value) {
+  return String(value ?? "").replace(/[<>]/g, "");
+}
+function contentType(file) {
+  return ({ ".html": "text/html; charset=utf-8", ".css": "text/css; charset=utf-8", ".js": "text/javascript; charset=utf-8", ".svg": "image/svg+xml" })[path.extname(file)] || "application/octet-stream";
+}
+
+const server = http.createServer(async (req, res) => {
+  const url = new URL(req.url, "http://localhost");
+  if (req.method === "GET" && url.pathname === "/api/health") return json(res, 200, { ok: true, app: "SENTINEL AI" });
+
+  if (req.method === "POST" && url.pathname === "/api/login") {
+    const ip = req.socket.remoteAddress || "unknown";
+    const attempt = loginAttempts.get(ip) || { count: 0, until: 0 };
+    if (attempt.until > Date.now()) return json(res, 429, { error: "Demasiados intentos. Esperá unos minutos." });
+    try {
+      const body = await readBody(req);
+      if (!ADMIN_PASSWORD || !safeEqual(body.password || "", ADMIN_PASSWORD)) {
+        attempt.count += 1;
+        if (attempt.count >= 6) { attempt.until = Date.now() + 10 * 60 * 1000; attempt.count = 0; }
+        loginAttempts.set(ip, attempt);
+        return json(res, 401, { error: "Contraseña incorrecta." });
+      }
+      loginAttempts.delete(ip);
+      const token = makeToken();
+      sessions.set(token, { expires: Date.now() + SESSION_TTL });
+      return json(res, 200, { ok: true }, { "Set-Cookie": `sentinel_session=${encodeURIComponent(token)}; HttpOnly; Secure; SameSite=Strict; Path=/; Max-Age=43200` });
+    } catch (error) { return json(res, 400, { error: error.message }); }
+  }
+
+  if (req.method === "POST" && url.pathname === "/api/logout") {
+    const token = cookieValue(req, "sentinel_session");
+    sessions.delete(token);
+    return json(res, 200, { ok: true }, { "Set-Cookie": "sentinel_session=; HttpOnly; Secure; SameSite=Strict; Path=/; Max-Age=0" });
+  }
+
+  if (url.pathname.startsWith("/api/")) {
+    if (!requireAuth(req, res)) return;
+    const store = readStore();
+
+    if (req.method === "GET" && url.pathname === "/api/session") return json(res, 200, { authenticated: true });
+    if (req.method === "GET" && url.pathname === "/api/dashboard") {
+      return json(res, 200, {
+        investigations: store.investigations,
+        findings: store.findings,
+        stats: {
+          investigations: store.investigations.length,
+          findings: store.findings.length,
+          draftReports: store.findings.filter(x => x.status === "draft").length
+        }
+      });
+    }
+    if (req.method === "POST" && url.pathname === "/api/investigations") {
+      try {
+        const body = await readBody(req);
+        const title = clean(body.title, 160);
+        const target = clean(body.target, 300);
+        if (!title || !target) return json(res, 400, { error: "Completá el nombre y el activo autorizado." });
+        const item = { id: id(), title, target, program: clean(body.program, 160), scope: clean(body.scope, 2000), notes: clean(body.notes, 5000), authorization: body.authorization === true, createdAt: new Date().toISOString() };
+        if (!item.authorization) return json(res, 400, { error: "Confirmá que tenés autorización y que el activo está dentro del alcance." });
+        store.investigations.unshift(item);
+        writeStore(store);
+        return json(res, 201, { investigation: item });
+      } catch (error) { return json(res, 400, { error: error.message }); }
+    }
+    if (req.method === "DELETE" && url.pathname.startsWith("/api/investigations/")) {
+      const itemId = url.pathname.split("/").pop();
+      store.investigations = store.investigations.filter(x => x.id !== itemId);
+      store.findings = store.findings.filter(x => x.investigationId !== itemId);
+      writeStore(store);
+      return json(res, 200, { ok: true });
+    }
+    if (req.method === "POST" && url.pathname === "/api/findings") {
+      try {
+        const body = await readBody(req);
+        const investigationId = clean(body.investigationId, 80);
+        if (!store.investigations.some(x => x.id === investigationId)) return json(res, 400, { error: "Seleccioná una investigación existente." });
+        const title = clean(body.title, 200);
+        const description = clean(body.description, 5000);
+        if (!title || !description) return json(res, 400, { error: "Completá el título y la descripción." });
+        const finding = { id: id(), investigationId, title, description, severity: ["Informational", "Low", "Medium", "High", "Critical"].includes(body.severity) ? body.severity : "Informational", evidence: clean(body.evidence, 5000), remediation: clean(body.remediation, 3000), status: "draft", createdAt: new Date().toISOString() };
+        store.findings.unshift(finding);
+        writeStore(store);
+        return json(res, 201, { finding });
+      } catch (error) { return json(res, 400, { error: error.message }); }
+    }
+    if (req.method === "DELETE" && url.pathname.startsWith("/api/findings/")) {
+      const itemId = url.pathname.split("/").pop();
+      store.findings = store.findings.filter(x => x.id !== itemId);
+      writeStore(store);
+      return json(res, 200, { ok: true });
+    }
+    if (req.method === "POST" && url.pathname === "/api/assistant") {
+      try {
+        const body = await readBody(req);
+        const question = clean(body.question, 5000);
+        if (!question) return json(res, 400, { error: "Escribí una consulta." });
+        if (!process.env.OPENAI_API_KEY) return json(res, 200, { answer: "El asistente IA todavía no está conectado. El panel ya permite registrar investigaciones autorizadas y preparar hallazgos. Para habilitar respuestas IA, agregá OPENAI_API_KEY en las variables privadas del servicio; nunca la publiques en GitHub." });
+        const response = await fetch("https://api.openai.com/v1/responses", {
+          method: "POST",
+          headers: { "Authorization": "Bearer " + process.env.OPENAI_API_KEY, "Content-Type": "application/json" },
+          body: JSON.stringify({
+            model: process.env.OPENAI_MODEL || "gpt-4.1-mini",
+            instructions: "Sos el asistente de SENTINEL AI. Ayudás con seguridad defensiva y Bug Bounty exclusivamente dentro de programas y activos autorizados. Priorizá análisis pasivo, revisión de código y documentación. No indiques explotación destructiva, persistencia, robo de datos, evasión ni acciones fuera de alcance. No inventes hallazgos ni afirmes que una vulnerabilidad está confirmada sin evidencia reproducible. Recordá que el usuario debe revisar y aprobar cualquier prueba e informe.",
+            input: question
+          })
+        });
+        const data = await response.json();
+        if (!response.ok) return json(res, 502, { error: data.error?.message || "No se pudo consultar el servicio de IA." });
+        const answer = (data.output || []).flatMap(item => item.content || []).filter(item => item.type === "output_text").map(item => item.text).join("\n");
+        return json(res, 200, { answer: answer || "No se recibió una respuesta de texto." });
+      } catch (error) { return json(res, 502, { error: "Error al conectar con el asistente IA." }); }
+    }
+    return json(res, 404, { error: "Ruta API no encontrada." });
+  }
+
+  if (req.method !== "GET" && req.method !== "HEAD") return json(res, 405, { error: "Método no permitido." });
+  const requested = url.pathname === "/" ? "index.html" : decodeURIComponent(url.pathname).replace(/^\/+/, "");
+  const file = path.resolve(PUBLIC_DIR, requested);
+  if (!file.startsWith(PUBLIC_DIR + path.sep) && file !== path.join(PUBLIC_DIR, "index.html")) return json(res, 403, { error: "Acceso denegado." });
+  fs.readFile(file, (error, data) => {
+    if (error) return json(res, 404, { error: "No encontrado." });
+    res.writeHead(200, { "Content-Type": contentType(file), "X-Content-Type-Options": "nosniff", "Content-Security-Policy": "default-src 'self'; style-src 'self'; script-src 'self'; connect-src 'self'; img-src 'self' data:; base-uri 'none'; frame-ancestors 'none'" });
+    res.end(req.method === "HEAD" ? undefined : data);
+  });
+});
+
+server.listen(PORT, () => console.log(`SENTINEL AI activo en el puerto ${PORT}`));
