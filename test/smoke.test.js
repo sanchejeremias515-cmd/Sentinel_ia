@@ -91,6 +91,15 @@ test("permite iniciar sesión y consultar el panel con la cookie", async () => {
   assert.ok(Array.isArray(data.findings));
 });
 
+test("el servidor no inicia si falta un secreto de sesión fuerte", () => {
+  const { spawnSync } = require("node:child_process");
+  const env = { ...process.env, PORT: "0", ADMIN_PASSWORD: "test-password-long-enough", DATA_DIR: path.join(os.tmpdir(), `sentinel-no-secret-${process.pid}`) };
+  delete env.SESSION_SECRET;
+  const result = spawnSync(process.execPath, ["server.js"], { cwd: path.join(__dirname, ".."), env, encoding: "utf8" });
+  assert.notEqual(result.status, 0);
+  assert.match(result.stderr, /SESSION_SECRET/);
+});
+
 test("la integración HackerOne no expone datos si faltan credenciales", async () => {
   const login = await fetch(baseUrl + "/api/login", {
     method: "POST",
