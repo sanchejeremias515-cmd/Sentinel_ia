@@ -16,7 +16,7 @@ const sessions = new Map();
 const loginAttempts = new Map();
 
 if (!ADMIN_PASSWORD || ADMIN_PASSWORD.length < 12) {
-  console.warn("ATENCIÓN: configurá ADMIN_PASSWORD con al menos 12 caracteres.");
+  throw new Error("Configuración insegura: ADMIN_PASSWORD debe tener al menos 12 caracteres.");
 }
 if (!SESSION_SECRET || SESSION_SECRET.length < 32) {
   throw new Error("Configuración insegura: SESSION_SECRET debe tener al menos 32 caracteres.");
