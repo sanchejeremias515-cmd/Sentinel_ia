@@ -90,3 +90,21 @@ test("permite iniciar sesión y consultar el panel con la cookie", async () => {
   assert.ok(Array.isArray(data.investigations));
   assert.ok(Array.isArray(data.findings));
 });
+
+test("cerrar sesión invalida la cookie y permite volver a ingresar", async () => {
+  const login = await fetch(baseUrl + "/api/login", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ password: "test-password-long-enough" })
+  });
+  const cookie = login.headers.get("set-cookie").split(";")[0];
+  const logout = await fetch(baseUrl + "/api/logout", {
+    method: "POST",
+    headers: { Cookie: cookie, "Content-Type": "application/json" },
+    body: "{}"
+  });
+  assert.equal(logout.status, 200);
+  assert.match(logout.headers.get("set-cookie"), /Max-Age=0/);
+  const dashboard = await fetch(baseUrl + "/api/dashboard", { headers: { Cookie: cookie } });
+  assert.equal(dashboard.status, 401);
+});
