@@ -29,7 +29,7 @@
   const section = document.createElement("section");
   section.id = "basecamp-audit";
   section.className = "panel";
-  section.innerHTML = '<div class="panel-head"><div><span class="eyebrow">REVISIÓN MANUAL · SIN ESCANEO</span><h2>Auditoría guiada de Basecamp</h2></div><span class="ai-tag">Cuenta propia</span></div><p class="muted">Lista de comprobación para revisar tu propia cuenta desde las opciones oficiales de Basecamp. No realiza conexiones, solicitudes ni pruebas automáticas contra Basecamp. Elegí el estado según lo que verificaste realmente.</p><div id="basecampAuditChecks"></div><label class="wide">Notas de auditoría<textarea id="basecampAuditNotes" rows="3" placeholder="Anotá observaciones sin incluir contraseñas, códigos ni datos personales."></textarea></label><div class="audit-actions"><button class="primary" id="saveBasecampAudit" type="button">Guardar revisión en este dispositivo</button><button id="exportBasecampAudit" type="button">Exportar resumen</button><span id="basecampAuditStatus" class="inline-message" aria-live="polite"></span></div>';
+  section.innerHTML = '<div class="panel-head"><div><span class="eyebrow">REVISIÓN MANUAL · SIN ESCANEO</span><h2>Auditoría guiada de Basecamp</h2></div><span class="ai-tag">Cuenta propia</span></div><p class="muted">Lista de comprobación para revisar tu propia cuenta desde las opciones oficiales de Basecamp. No realiza conexiones, solicitudes ni pruebas automáticas contra Basecamp. Elegí el estado según lo que verificaste realmente.</p><div id="basecampAuditChecks"></div><label class="wide">Notas de auditoría<textarea id="basecampAuditNotes" rows="3" placeholder="Anotá observaciones sin incluir contraseñas, códigos ni datos personales."></textarea></label><div class="audit-actions"><button class="primary" id="saveBasecampAudit" type="button">Guardar revisión en este dispositivo</button><button id="exportBasecampAudit" type="button">Exportar resumen JSON</button><button id="exportBasecampAuditReport" type="button">Generar informe</button><span id="basecampAuditStatus" class="inline-message" aria-live="polite"></span></div>';
   const anchor = document.querySelector("#programs");
   if (anchor) anchor.parentNode.insertBefore(section, anchor);
   const host = document.querySelector("#basecampAuditChecks");
@@ -67,5 +67,50 @@
   document.querySelector("#exportBasecampAudit").addEventListener("click",()=>{
     const blob = new Blob([JSON.stringify(summary(),null,2)],{type:"application/json"});
     const url=URL.createObjectURL(blob); const a=document.createElement("a"); a.href=url; a.download="sentinel-basecamp-audit.json"; a.click(); URL.revokeObjectURL(url);
+  });
+
+  document.querySelector("#exportBasecampAuditReport").addEventListener("click",()=>{
+    const report = summary();
+    const lines = [
+      "# Informe de revisión manual de seguridad — Basecamp",
+      "",
+      "**Proyecto:** SENTINEL AI — Laboratorio",
+      "**Fecha:** " + new Date(report.updatedAt).toLocaleString("es-AR"),
+      "**Modalidad:** " + report.mode,
+      "",
+      "> Registro de comprobaciones manuales. No es un escaneo ni demuestra por sí solo una vulnerabilidad. No enviar como hallazgo sin evidencia reproducible e impacto confirmado.",
+      "",
+      "## Resumen",
+      "- Correcto: " + report.counts["Correcto"],
+      "- Requiere atención: " + report.counts["Requiere atención"],
+      "- Sin revisar: " + report.counts["Sin revisar"],
+      "- No aplica: " + report.counts["No aplica"],
+      "",
+      "## Comprobaciones"
+    ];
+    report.checks.forEach(group=>{
+      lines.push("", "### " + group.category);
+      group.items.forEach(item=>lines.push("- [" + item.status + "] " + item.label));
+    });
+    lines.push("", "## Observaciones", report.notes || "No se agregaron observaciones.", "",
+      "## Próximos pasos",
+      "- Investigar manualmente los puntos marcados «Requiere atención».",
+      "- Usar únicamente la cuenta propia y redactar datos sensibles.",
+      "- Confirmar alcance y reglas vigentes antes de cualquier prueba.",
+      "- No declarar una vulnerabilidad ni asignar gravedad sin evidencia e impacto demostrados.",
+      "",
+      "## Limitaciones",
+      "Esta revisión no envía solicitudes de prueba a Basecamp. El programa prohíbe escaneos automatizados y ataques automatizados.",
+      "",
+      "Generado por SENTINEL AI. Requiere revisión humana antes de compartirlo."
+    );
+    const blob = new Blob([lines.join("\\n")],{type:"text/markdown;charset=utf-8"});
+    const url=URL.createObjectURL(blob);
+    const a=document.createElement("a");
+    a.href=url;
+    a.download="sentinel-basecamp-informe-revision.md";
+    a.click();
+    URL.revokeObjectURL(url);
+    document.querySelector("#basecampAuditStatus").textContent="Informe generado. Revisalo antes de compartirlo.";
   });
 })();
