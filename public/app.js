@@ -348,3 +348,35 @@ document.addEventListener("click", event => {
   $("#agent").scrollIntoView({ behavior: "smooth", block: "start" });
   message("#agentMessage", "Programa seleccionado. Abrí «Ver programa», verificá que podés participar y copiá el scope y la política oficial. SENTINEL no probará el objetivo automáticamente.");
 });
+
+
+// Botones Pegar para los campos de texto: leen el portapapeles solo al tocar el botón.
+document.querySelectorAll("textarea").forEach((field, index) => {
+  if (field.dataset.pasteReady) return;
+  field.dataset.pasteReady = "true";
+  const tools = document.createElement("div");
+  tools.className = "paste-tools";
+  const button = document.createElement("button");
+  button.type = "button";
+  button.className = "paste-btn";
+  button.textContent = "▣ Pegar";
+  const hint = document.createElement("span");
+  hint.className = "paste-hint";
+  button.addEventListener("click", async () => {
+    try {
+      if (!navigator.clipboard || !navigator.clipboard.readText) throw new Error("clipboard");
+      const copied = await navigator.clipboard.readText();
+      if (!copied) { hint.textContent = "El portapapeles está vacío."; return; }
+      const start = field.selectionStart ?? field.value.length;
+      const end = field.selectionEnd ?? start;
+      field.setRangeText(copied, start, end, "end");
+      field.dispatchEvent(new Event("input", { bubbles: true }));
+      hint.textContent = "Texto pegado.";
+    } catch {
+      hint.textContent = "Si no se habilita, mantené presionado el campo y elegí Pegar.";
+      field.focus();
+    }
+  });
+  tools.append(button, hint);
+  field.insertAdjacentElement("afterend", tools);
+});
