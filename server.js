@@ -347,7 +347,7 @@ const server = http.createServer(async (req, res) => {
           const score = (a.offers_bounties === true ? 3 : 0) + (a.gold_standard_safe_harbor === true ? 2 : 0) + (a.open_scope === true ? 1 : 0) + (a.fast_payments === true ? 1 : 0);
           return { id: String(item.id || ""), handle, name, policy: clean(a.policy, 12000), policyUpdatedAt: clean(a.updated_at, 80), score, state: clean(a.submission_state || a.state, 80), offersBounties: a.offers_bounties === true, openScope: a.open_scope === true, safeHarbor: a.gold_standard_safe_harbor === true, fastPayments: a.fast_payments === true };
         }).filter(item => item.handle && item.offersBounties && (!item.state || /open|active/i.test(item.state)))
-          .filter(item => !store.opportunityReports.some(report => report.program === "HackerOne — @" + item.handle && Date.now() - Date.parse(report.generatedAt || "") < 30 * 24 * 60 * 60 * 1000))
+          .filter(item => !store.opportunityReports.some(report => report.program === "HackerOne — @" + item.handle && report.verified === true && Date.now() - Date.parse(report.generatedAt || "") < 30 * 24 * 60 * 60 * 1000))
           .sort((a, b) => b.score - a.score || a.name.localeCompare(b.name)).slice(0, 3);
         if (!candidates.length) return json(res, 404, { error: "No se encontraron programas activos con recompensas en la primera página de tu cuenta." });
 
