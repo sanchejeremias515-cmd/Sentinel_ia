@@ -91,6 +91,15 @@ test("permite iniciar sesión y consultar el panel con la cookie", async () => {
   assert.ok(Array.isArray(data.findings));
 });
 
+test("el servidor no inicia si falta una contraseña administrativa fuerte", () => {
+  const { spawnSync } = require("node:child_process");
+  const env = { ...process.env, PORT: "0", SESSION_SECRET: "test-session-secret-long-enough-for-tests", DATA_DIR: path.join(os.tmpdir(), `sentinel-no-password-${process.pid}`) };
+  delete env.ADMIN_PASSWORD;
+  const result = spawnSync(process.execPath, ["server.js"], { cwd: path.join(__dirname, ".."), env, encoding: "utf8" });
+  assert.notEqual(result.status, 0);
+  assert.match(result.stderr, /ADMIN_PASSWORD/);
+});
+
 test("el servidor no inicia si falta un secreto de sesión fuerte", () => {
   const { spawnSync } = require("node:child_process");
   const env = { ...process.env, PORT: "0", ADMIN_PASSWORD: "test-password-long-enough", DATA_DIR: path.join(os.tmpdir(), `sentinel-no-secret-${process.pid}`) };
