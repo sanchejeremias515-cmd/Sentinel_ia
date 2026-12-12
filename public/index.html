@@ -66,10 +66,12 @@
         <section id="programs" class="panel">
           <div class="panel-head"><div><span class="eyebrow">FUENTE OFICIAL</span><h2>Programas de HackerOne</h2></div><span class="ai-tag">Solo lectura</span></div>
           <p class="muted">Consultá programas disponibles mediante la API oficial de HackerOne. Verificá siempre las reglas y el alcance dentro de cada programa antes de investigar.</p>
+          <p class="muted">SENTINEL ordena oportunidades según señales públicas de la API; la prioridad no garantiza que acepten tu participación ni que haya recompensas. Usá «Preparar análisis» para pasar el programa al investigador y luego completá el alcance y las reglas oficiales.</p>
           <div class="program-controls">
             <input id="programSearch" type="search" placeholder="Buscar por nombre o handle">
             <label class="check"><input id="bountyOnly" type="checkbox"><span>Mostrar solo programas que ofrecen recompensas</span></label>
             <button id="loadPrograms" class="primary program-submit" type="button" aria-label="Consultar programas en HackerOne"><span aria-hidden="true">⌕</span> Consultar programas</button>
+            <button id="nextPrograms" type="button" class="hidden">Cargar siguiente página</button>
           </div>
           <p id="programMessage" class="inline-message"></p>
           <div id="programList" class="item-list"><p class="empty">Conectá la API de HackerOne en las variables privadas del servidor para consultar programas.</p></div>
