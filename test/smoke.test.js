@@ -91,6 +91,19 @@ test("permite iniciar sesión y consultar el panel con la cookie", async () => {
   assert.ok(Array.isArray(data.findings));
 });
 
+test("la integración HackerOne no expone datos si faltan credenciales", async () => {
+  const login = await fetch(baseUrl + "/api/login", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ password: "test-password-long-enough" })
+  });
+  const cookie = login.headers.get("set-cookie").split(";")[0];
+  const response = await fetch(baseUrl + "/api/hackerone/programs", { headers: { Cookie: cookie } });
+  assert.equal(response.status, 503);
+  const data = await response.json();
+  assert.match(data.error, /HackerOne/);
+});
+
 test("cerrar sesión invalida la cookie y permite volver a ingresar", async () => {
   const login = await fetch(baseUrl + "/api/login", {
     method: "POST",
