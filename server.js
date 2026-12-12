@@ -19,7 +19,7 @@ if (!ADMIN_PASSWORD || ADMIN_PASSWORD.length < 12) {
   console.warn("ATENCIÓN: configurá ADMIN_PASSWORD con al menos 12 caracteres.");
 }
 if (!SESSION_SECRET || SESSION_SECRET.length < 32) {
-  console.warn("ATENCIÓN: configurá SESSION_SECRET con al menos 32 caracteres.");
+  throw new Error("Configuración insegura: SESSION_SECRET debe tener al menos 32 caracteres.");
 }
 
 fs.mkdirSync(DATA_DIR, { recursive: true });
@@ -79,7 +79,7 @@ function makeToken() {
   return crypto.randomBytes(32).toString("hex");
 }
 function sessionKey(token) {
-  return crypto.createHmac("sha256", SESSION_SECRET || ADMIN_PASSWORD).update(token).digest("hex");
+  return crypto.createHmac("sha256", SESSION_SECRET).update(token).digest("hex");
 }
 function isSameOrigin(req) {
   const origin = req.headers.origin;
