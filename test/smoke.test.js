@@ -62,3 +62,31 @@ test("los datos privados requieren una sesión", async () => {
   const response = await fetch(`${baseUrl}/api/dashboard`);
   assert.equal(response.status, 401);
 });
+
+
+test("rechaza solicitudes de escritura desde otro origen", async () => {
+  const response = await fetch(`${baseUrl}/api/login`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json", Origin: "https://sitio-ajeno.example" },
+    body: JSON.stringify({ password: "test-password-long-enough" })
+  });
+  assert.equal(response.status, 403);
+});
+
+test("permite iniciar sesión y consultar el panel con la cookie", async () => {
+  const login = await fetch(`${baseUrl}/api/login`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ password: "test-password-long-enough" })
+  });
+  assert.equal(login.status, 200);
+  const cookie = login.headers.get("set-cookie");
+  assert.match(cookie, /HttpOnly/);
+  assert.match(cookie, /SameSite=Strict/);
+  assert.doesNotMatch(cookie, / Secure;/);
+  const dashboard = await fetch(`${baseUrl}/api/dashboard`, { headers: { Cookie: cookie.split(";")[0] } });
+  assert.equal(dashboard.status, 200);
+  const data = await dashboard.json();
+  assert.ok(Array.isArray(data.investigations));
+  assert.ok(Array.isArray(data.findings));
+});
