@@ -1,0 +1,142 @@
+const $ = (selector) => document.querySelector(selector);
+const loginView = $("#loginView");
+const appView = $("#appView");
+const logoutButton = $("#logout");
+let dashboard = { investigations: [], findings: [] };
+
+async function api(url, options = {}) {
+  const response = await fetch(url, { credentials: "same-origin", headers: { "Content-Type": "application/json", ...(options.headers || {}) }, ...options });
+  const data = await response.json().catch(() => ({}));
+  if (!response.ok) throw new Error(data.error || "Ocurrió un error.");
+  return data;
+}
+function showApp(authenticated) {
+  loginView.classList.toggle("hidden", authenticated);
+  appView.classList.toggle("hidden", !authenticated);
+  logoutButton.classList.toggle("hidden", !authenticated);
+}
+function message(selector, text, error = false) {
+  const node = $(selector);
+  node.textContent = text;
+  node.style.color = error ? "var(--red)" : "var(--cyan)";
+}
+function escapeHtml(value) {
+  return String(value ?? "").replace(/[&<>"']/g, char => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[char]);
+}
+function render() {
+  const investigations = dashboard.investigations || [];
+  const findings = dashboard.findings || [];
+  $("#statInvestigations").textContent = investigations.length;
+  $("#statFindings").textContent = findings.length;
+  $("#statDrafts").textContent = findings.filter(item => item.status === "draft").length;
+  $("#investigationList").innerHTML = investigations.length ? investigations.map(item => `
+    <article class="item"><div><h3>${escapeHtml(item.title)}</h3><p>${escapeHtml(item.target)} · ${escapeHtml(item.program || "Sin programa indicado")}</p><p>${escapeHtml(item.scope || "Sin notas de alcance")}</p><span class="tag">AUTORIZACIÓN DECLARADA</span></div><div class="item-actions"><button class="danger" data-delete-investigation="${escapeHtml(item.id)}">Eliminar</button></div></article>`).join("") : '<p class="empty">Todavía no hay investigaciones. Registrá un activo autorizado para comenzar.</p>';
+  $("#findingInvestigation").innerHTML = '<option value="">Seleccionar investigación</option>' + investigations.map(item => `<option value="${escapeHtml(item.id)}">${escapeHtml(item.title)} — ${escapeHtml(item.target)}</option>`).join("");
+  $("#findingList").innerHTML = findings.length ? findings.map(item => {
+    const parent = investigations.find(inv => inv.id === item.investigationId);
+    return `<article class="item"><div><h3>${escapeHtml(item.title)}</h3><p>${escapeHtml(parent?.target || "Activo eliminado")} · ${escapeHtml(item.severity)}</p><p>${escapeHtml(item.description)}</p><span class="tag">BORRADOR · REVISAR EVIDENCIA</span></div><div class="item-actions"><button class="danger" data-delete-finding="${escapeHtml(item.id)}">Eliminar</button><button class="primary" data-report="${escapeHtml(item.id)}">Exportar informe</button></div></article>`;
+  }).join("") : '<p class="empty">Los hallazgos que registres aparecerán aquí.</p>';
+}
+async function refresh() {
+  dashboard = await api("/api/dashboard");
+  render();
+}
+$("#loginForm").addEventListener("submit", async event => {
+  event.preventDefault();
+  message("#loginError", "");
+  try {
+    await api("/api/login", { method: "POST", body: JSON.stringify({ password: $("#password").value }) });
+    $("#password").value = "";
+    showApp(true);
+    await refresh();
+  } catch (error) { message("#loginError", error.message, true); }
+});
+logoutButton.addEventListener("click", async () => {
+  await api("/api/logout", { method: "POST", body: "{}" }).catch(() => {});
+  showApp(false);
+});
+$("#investigationForm").addEventListener("submit", async event => {
+  event.preventDefault();
+  const form = new FormData(event.currentTarget);
+  const payload = Object.fromEntries(form.entries());
+  payload.authorization = form.get("authorization") === "on";
+  try {
+    await api("/api/investigations", { method: "POST", body: JSON.stringify(payload) });
+    event.currentTarget.reset();
+    message("#investigationMessage", "Investigación guardada.");
+    await refresh();
+  } catch (error) { message("#investigationMessage", error.message, true); }
+});
+$("#findingForm").addEventListener("submit", async event => {
+  event.preventDefault();
+  const payload = Object.fromEntries(new FormData(event.currentTarget).entries());
+  try {
+    await api("/api/findings", { method: "POST", body: JSON.stringify(payload) });
+    event.currentTarget.reset();
+    message("#findingMessage", "Hallazgo guardado como borrador.");
+    await refresh();
+  } catch (error) { message("#findingMessage", error.message, true); }
+});
+$("#assistantForm").addEventListener("submit", async event => {
+  event.preventDefault();
+  const button = event.currentTarget.querySelector("button");
+  const question = new FormData(event.currentTarget).get("question");
+  button.disabled = true;
+  button.textContent = "Consultando…";
+  $("#assistantAnswer").classList.remove("hidden");
+  $("#assistantAnswer").textContent = "Preparando respuesta…";
+  try {
+    const data = await api("/api/assistant", { method: "POST", body: JSON.stringify({ question }) });
+    $("#assistantAnswer").textContent = data.answer;
+  } catch (error) { $("#assistantAnswer").textContent = error.message; }
+  finally { button.disabled = false; button.textContent = "Consultar asistente"; }
+});
+document.addEventListener("click", async event => {
+  const investigationId = event.target.dataset.deleteInvestigation;
+  const findingId = event.target.dataset.deleteFinding;
+  const reportId = event.target.dataset.report;
+  if (investigationId && confirm("¿Eliminar esta investigación y sus hallazgos?")) {
+    await api("/api/investigations/" + encodeURIComponent(investigationId), { method: "DELETE" });
+    await refresh();
+  }
+  if (findingId && confirm("¿Eliminar este hallazgo?")) {
+    await api("/api/findings/" + encodeURIComponent(findingId), { method: "DELETE" });
+    await refresh();
+  }
+  if (reportId) exportReport(reportId);
+});
+function exportReport(id) {
+  const finding = dashboard.findings.find(item => item.id === id);
+  if (!finding) return;
+  const investigation = dashboard.investigations.find(item => item.id === finding.investigationId);
+  const report = [
+    "# " + finding.title,
+    "",
+    "**Estado:** Borrador pendiente de validación",
+    "**Severidad propuesta:** " + finding.severity,
+    "**Programa:** " + (investigation?.program || "No indicado"),
+    "**Activo:** " + (investigation?.target || "No indicado"),
+    "",
+    "## Resumen y descripción",
+    finding.description,
+    "",
+    "## Alcance declarado",
+    investigation?.scope || "No especificado",
+    "",
+    "## Evidencia y pasos de reproducción",
+    finding.evidence || "Pendiente de completar con evidencia segura y reproducible.",
+    "",
+    "## Remediación sugerida",
+    finding.remediation || "Pendiente de completar.",
+    "",
+    "---",
+    "Generado por SENTINEL AI. Revisar autorización, alcance, evidencia e impacto antes de enviar. No constituye una confirmación automática de vulnerabilidad."
+  ].join("\n");
+  const blob = new Blob([report], { type: "text/markdown;charset=utf-8" });
+  const link = document.createElement("a");
+  link.href = URL.createObjectURL(blob);
+  link.download = "sentinel-informe-" + id.slice(0, 8) + ".md";
+  link.click();
+  URL.revokeObjectURL(link.href);
+}
+api("/api/session").then(async () => { showApp(true); await refresh(); }).catch(() => showApp(false));
