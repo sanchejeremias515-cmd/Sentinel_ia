@@ -5,3 +5,12 @@
 .program-submit{display:block!important;width:100%;min-height:52px;margin-top:4px;padding:14px 18px!important;font-size:15px!important;font-weight:750!important;letter-spacing:.2px;border:2px solid #78b7ff!important;box-shadow:0 0 0 2px rgba(99,167,255,.18),0 8px 22px rgba(0,0,0,.24);}
 .program-submit span{font-size:20px;margin-right:8px;vertical-align:-1px}
 .program-submit:disabled{opacity:.7;cursor:wait}
+
+
+.audit-group{border-top:1px solid var(--line);padding:14px 0}
+.audit-group h3{margin:0 0 10px}
+.audit-item{display:grid;grid-template-columns:minmax(0,1fr) minmax(150px,220px);gap:12px;align-items:center;padding:10px 0;border-bottom:1px solid var(--line)}
+.audit-item label{font-size:.94rem}
+.audit-item select{width:100%;min-width:0}
+.audit-actions{display:flex;gap:10px;align-items:center;flex-wrap:wrap;margin-top:14px}
+@media(max-width:640px){.audit-item{grid-template-columns:1fr}.audit-item select{max-width:100%}}
