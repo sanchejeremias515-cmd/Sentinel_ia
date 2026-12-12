@@ -12,7 +12,7 @@
   <div class="shell">
     <aside class="sidebar">
       <div class="brand"><div class="brand-mark">S</div><div><strong>SENTINEL AI</strong><small>SECURITY WORKSPACE</small></div></div>
-      <nav><a class="active" href="#dashboard">▦ <span>Panel principal</span></a><a href="#investigations">◎ <span>Investigaciones</span></a><a href="#findings">⌁ <span>Hallazgos</span></a><a href="#assistant">✳ <span>Asistente IA</span></a></nav>
+      <nav><a class="active" href="#dashboard">▦ <span>Panel principal</span></a><a href="#investigations">◎ <span>Investigaciones</span></a><a href="#findings">⌁ <span>Hallazgos</span></a><a href="#programs">⌕ <span>Programas H1</span></a><a href="#assistant">✳ <span>Asistente IA</span></a></nav>
       <div class="side-note"><span class="dot"></span> Modo de trabajo autorizado</div>
       <button id="logout" class="logout hidden">Cerrar sesión</button>
     </aside>
@@ -60,6 +60,18 @@
         <section class="panel">
           <div class="panel-head"><div><span class="eyebrow">BORRADORES</span><h2>Hallazgos documentados</h2></div></div>
           <div id="findingList" class="item-list"><p class="muted">Todavía no hay hallazgos.</p></div>
+        </section>
+
+        <section id="programs" class="panel">
+          <div class="panel-head"><div><span class="eyebrow">FUENTE OFICIAL</span><h2>Programas de HackerOne</h2></div><span class="ai-tag">Solo lectura</span></div>
+          <p class="muted">Consultá programas disponibles mediante la API oficial de HackerOne. Verificá siempre las reglas y el alcance dentro de cada programa antes de investigar.</p>
+          <div class="program-controls">
+            <input id="programSearch" type="search" placeholder="Buscar por nombre o handle">
+            <label class="check"><input id="bountyOnly" type="checkbox"><span>Mostrar solo programas que ofrecen recompensas</span></label>
+            <button id="loadPrograms" class="primary" type="button">Consultar programas</button>
+          </div>
+          <p id="programMessage" class="inline-message"></p>
+          <div id="programList" class="item-list"><p class="empty">Conectá la API de HackerOne en las variables privadas del servidor para consultar programas.</p></div>
         </section>
         <section id="assistant" class="panel assistant-panel">
           <div class="panel-head"><div><span class="eyebrow">ASISTENCIA</span><h2>Asistente de seguridad</h2></div><span class="ai-tag">IA opcional</span></div>
