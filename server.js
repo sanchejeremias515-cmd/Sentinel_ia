@@ -123,6 +123,38 @@ function contentType(file) {
   return ({ ".html": "text/html; charset=utf-8", ".css": "text/css; charset=utf-8", ".js": "text/javascript; charset=utf-8", ".svg": "image/svg+xml" })[path.extname(file)] || "application/octet-stream";
 }
 
+async function callGemini(instructions, input, maxOutputTokens) {
+  const apiKey = process.env.GEMINI_API_KEY || "";
+  if (!apiKey) throw new Error("Falta GEMINI_API_KEY.");
+  const model = process.env.GEMINI_MODEL || "gemini-flash-latest";
+  const endpoint = "https://generativelanguage.googleapis.com/v1beta/models/" + encodeURIComponent(model) + ":generateContent";
+  const response = await fetch(endpoint, {
+    method: "POST",
+    headers: {
+      "Content-Type": "application/json",
+      "x-goog-api-key": apiKey
+    },
+    body: JSON.stringify({
+      systemInstruction: { parts: [{ text: instructions }] },
+      contents: [{ role: "user", parts: [{ text: input }] }],
+      generationConfig: { maxOutputTokens }
+    }),
+    signal: AbortSignal.timeout(45000)
+  });
+  const payload = await response.json().catch(() => ({}));
+  if (!response.ok) {
+    const message = payload.error?.message || "Gemini no pudo completar la solicitud (HTTP " + response.status + ").";
+    throw new Error(message);
+  }
+  const answer = (payload.candidates || [])
+    .flatMap(candidate => candidate.content?.parts || [])
+    .map(part => part.text || "")
+    .join("\n")
+    .trim();
+  if (!answer) throw new Error("Gemini no devolvió una respuesta de texto.");
+  return answer;
+}
+
 const server = http.createServer(async (req, res) => {
   const url = new URL(req.url, "http://localhost");
   if (req.method === "GET" && url.pathname === "/api/health") return json(res, 200, { ok: true, app: "SENTINEL AI" });
@@ -277,8 +309,8 @@ const server = http.createServer(async (req, res) => {
         if (body.authorization !== true) {
           return json(res, 400, { error: "Confirmá que el programa permite esta investigación y que los activos están dentro del alcance." });
         }
-        if (!process.env.OPENAI_API_KEY) {
-          return json(res, 503, { error: "El motor IA no está habilitado: falta OPENAI_API_KEY o crédito disponible en la cuenta de API. No se realizó ninguna investigación." });
+        if (!process.env.GEMINI_API_KEY) {
+          return json(res, 503, { error: "El motor IA no está habilitado: falta GEMINI_API_KEY. No se realizó ninguna investigación." });
         }
         const instructions = [
           "Sos SENTINEL AI, un analista de Bug Bounty responsable. Respondé en español.",
@@ -290,15 +322,12 @@ const server = http.createServer(async (req, res) => {
           "No envíes reportes. Todo resultado es un borrador para revisión humana. No afirmes que investigaste el sitio real."
         ].join("\\n");
         const prompt = "EMPRESA: " + company + "\\nPROGRAMA: " + program + "\\nACTIVOS DECLARADOS EN SCOPE: " + assets + "\\nPOLÍTICA OFICIAL PEGADA POR EL USUARIO:\\n" + policy + "\\nMATERIAL PARA ANALIZAR (código, observaciones o evidencia redactada):\\n" + (material || "No proporcionado.");
-        const response = await fetch("https://api.openai.com/v1/responses", {
-          method: "POST",
-          headers: { "Authorization": "Bearer " + process.env.OPENAI_API_KEY, "Content-Type": "application/json" },
-          body: JSON.stringify({ model: process.env.OPENAI_MODEL || "gpt-4.1-mini", instructions, input: prompt, max_output_tokens: 3000 }),
-          signal: AbortSignal.timeout(45000)
-        });
-        const payload = await response.json().catch(() => ({}));
-        if (!response.ok) return json(res, 502, { error: payload.error?.message || "El servicio IA no pudo completar el análisis." });
-        const report = (payload.output || []).flatMap(item => item.content || []).filter(item => item.type === "output_text").map(item => item.text).join("\\n");
+        let report;
+        try {
+          report = await callGemini(instructions, prompt, 3000);
+        } catch (error) {
+          return json(res, 502, { error: error.message || "Gemini no pudo completar el análisis." });
+        }
         if (!report) return json(res, 502, { error: "La IA no devolvió un informe." });
         return json(res, 200, { report, status: "draft", disclaimer: "Análisis documental del material aportado; no se visitó ni probó el objetivo." });
       } catch (error) {
@@ -311,32 +340,20 @@ const server = http.createServer(async (req, res) => {
         const body = await readBody(req);
         const question = clean(body.question, 5000);
         if (!question) return json(res, 400, { error: "Escribí una consulta." });
-        if (!process.env.OPENAI_API_KEY) return json(res, 200, { answer: "El asistente IA todavía no está conectado. El panel ya permite registrar investigaciones autorizadas y preparar hallazgos. Para habilitar respuestas IA, agregá OPENAI_API_KEY en las variables privadas del servicio; nunca la publiques en GitHub." });
-        const response = await fetch("https://api.openai.com/v1/responses", {
-          method: "POST",
-          headers: { "Authorization": "Bearer " + process.env.OPENAI_API_KEY, "Content-Type": "application/json" },
-          body: JSON.stringify({
-            model: process.env.OPENAI_MODEL || "gpt-4.1-mini",
-            instructions: [
-              "Sos el asistente técnico de SENTINEL AI y respondés siempre en español claro, con pasos simples y ordenados.",
-              "Tu ámbito es la ciberseguridad defensiva, aprendizaje, laboratorios propios y Bug Bounty dentro del alcance expresamente autorizado.",
-              "Ayudá a interpretar políticas y scopes, explicar vulnerabilidades, revisar fragmentos de código aportados por el usuario, proponer verificaciones no destructivas, evaluar impacto con prudencia y redactar informes responsables.",
-              "Antes de recomendar una prueba sobre un sistema real, pedí confirmar que el activo está dentro del scope y que la técnica está permitida por las reglas del programa. Si no hay autorización clara, limitate a explicar el concepto o proponer un laboratorio local.",
-              "Priorizá análisis pasivo, revisión estática y pruebas manuales seguras. No ejecutes acciones: no tenés acceso a los sistemas del usuario ni podés afirmar que escaneaste, probaste o verificaste un objetivo.",
-              "No ayudes con robo de credenciales o datos, malware, persistencia, evasión, acceso no autorizado, interrupción de servicios, exfiltración ni explotación destructiva. Ofrecé alternativas defensivas y seguras.",
-              "Nunca inventes programas, reglas, evidencias, resultados ni vulnerabilidades. Diferenciá claramente hipótesis, indicios y hallazgos confirmados. No declares una vulnerabilidad confirmada sin evidencia reproducible.",
-              "Al analizar código, explicá el fragmento relevante, el posible problema, su impacto, cómo validarlo de forma segura y cómo corregirlo. Advertí si falta contexto.",
-              "Al redactar informes, incluí título, resumen, activo afectado, precondiciones, pasos de reproducción seguros, impacto demostrado, evidencia redactada y recomendación. Marcá como borrador todo lo que requiera validación.",
-              "No solicites ni repitas contraseñas, tokens, claves API, códigos de autenticación ni datos personales. Recordá que el usuario debe revisar y aprobar cada prueba e informe."
-            ].join("\\n"),
-            max_output_tokens: 1200,
-            input: question
-          })
-        });
-        const data = await response.json();
-        if (!response.ok) return json(res, 502, { error: data.error?.message || "No se pudo consultar el servicio de IA." });
-        const answer = (data.output || []).flatMap(item => item.content || []).filter(item => item.type === "output_text").map(item => item.text).join("\n");
-        return json(res, 200, { answer: answer || "No se recibió una respuesta de texto." });
+        if (!process.env.GEMINI_API_KEY) return json(res, 200, { answer: "El asistente IA todavía no está conectado. Falta configurar GEMINI_API_KEY en el archivo privado .env; nunca la publiques en GitHub." });
+        const answer = await callGemini([
+          "Sos el asistente técnico de SENTINEL AI y respondés siempre en español claro, con pasos simples y ordenados.",
+          "Tu ámbito es la ciberseguridad defensiva, aprendizaje, laboratorios propios y Bug Bounty dentro del alcance expresamente autorizado.",
+          "Ayudá a interpretar políticas y scopes, explicar vulnerabilidades, revisar fragmentos de código aportados por el usuario, proponer verificaciones no destructivas, evaluar impacto con prudencia y redactar informes responsables.",
+          "Antes de recomendar una prueba sobre un sistema real, pedí confirmar que el activo está dentro del scope y que la técnica está permitida por las reglas del programa. Si no hay autorización clara, limitate a explicar el concepto o proponer un laboratorio local.",
+          "Priorizá análisis pasivo, revisión estática y pruebas manuales seguras. No ejecutes acciones: no tenés acceso a los sistemas del usuario ni podés afirmar que escaneaste, probaste o verificaste un objetivo.",
+          "No ayudes con robo de credenciales o datos, malware, persistencia, evasión, acceso no autorizado, interrupción de servicios, exfiltración ni explotación destructiva. Ofrecé alternativas defensivas y seguras.",
+          "Nunca inventes programas, reglas, evidencias, resultados ni vulnerabilidades. Diferenciá claramente hipótesis, indicios y hallazgos confirmados. No declares una vulnerabilidad confirmada sin evidencia reproducible.",
+          "Al analizar código, explicá el fragmento relevante, el posible problema, su impacto, cómo validarlo de forma segura y cómo corregirlo. Advertí si falta contexto.",
+          "Al redactar informes, incluí título, resumen, activo afectado, precondiciones, pasos de reproducción seguros, impacto demostrado, evidencia redactada y recomendación. Marcá como borrador todo lo que requiera validación.",
+          "No solicites ni repitas contraseñas, tokens, claves API, códigos de autenticación ni datos personales. Recordá que el usuario debe revisar y aprobar cada prueba e informe."
+        ].join("\\n"), question, 1200);
+        return json(res, 200, { answer });
       } catch (error) { return json(res, 502, { error: "Error al conectar con el asistente IA." }); }
     }
     return json(res, 404, { error: "Ruta API no encontrada." });
