@@ -24,7 +24,7 @@ if (!SESSION_SECRET || SESSION_SECRET.length < 32) {
 
 fs.mkdirSync(DATA_DIR, { recursive: true });
 if (!fs.existsSync(DB_FILE)) {
-  fs.writeFileSync(DB_FILE, JSON.stringify({ investigations: [], findings: [] }, null, 2));
+  fs.writeFileSync(DB_FILE, JSON.stringify({ investigations: [], findings: [], activities: [] }, null, 2));
 }
 
 function loadEnvFile() {
@@ -39,9 +39,9 @@ function loadEnvFile() {
 function readStore() {
   try {
     const value = JSON.parse(fs.readFileSync(DB_FILE, "utf8"));
-    return { investigations: Array.isArray(value.investigations) ? value.investigations : [], findings: Array.isArray(value.findings) ? value.findings : [] };
+    return { investigations: Array.isArray(value.investigations) ? value.investigations : [], findings: Array.isArray(value.findings) ? value.findings : [], activities: Array.isArray(value.activities) ? value.activities : [] };
   } catch {
-    return { investigations: [], findings: [] };
+    return { investigations: [], findings: [], activities: [] };
   }
 }
 function writeStore(data) {
@@ -199,6 +199,7 @@ const server = http.createServer(async (req, res) => {
       return json(res, 200, {
         investigations: store.investigations,
         findings: store.findings,
+        activities: store.activities,
         stats: {
           investigations: store.investigations.length,
           findings: store.findings.length,
@@ -226,6 +227,27 @@ const server = http.createServer(async (req, res) => {
       writeStore(store);
       return json(res, 200, { ok: true });
     }
+    if (req.method === "POST" && url.pathname === "/api/activities") {
+      try {
+        const body = await readBody(req);
+        const title = clean(body.title, 200);
+        if (!title) return json(res, 400, { error: "Completá el trabajo realizado." });
+        const status = ["pending", "submitted", "accepted"].includes(body.status) ? body.status : "pending";
+        const rewardAmount = Math.max(0, Math.min(100000000, Number(body.rewardAmount) || 0));
+        const paidAmount = Math.max(0, Math.min(100000000, Number(body.paidAmount) || 0));
+        const item = { id: id(), title, program: clean(body.program, 160), status, rewardAmount, paidAmount, receivedDate: clean(body.receivedDate, 20), notes: clean(body.notes, 1000), createdAt: new Date().toISOString() };
+        store.activities.unshift(item);
+        writeStore(store);
+        return json(res, 201, { activity: item });
+      } catch (error) { return json(res, 400, { error: error.message }); }
+    }
+    if (req.method === "DELETE" && url.pathname.startsWith("/api/activities/")) {
+      const itemId = url.pathname.split("/").pop();
+      store.activities = store.activities.filter(x => x.id !== itemId);
+      writeStore(store);
+      return json(res, 200, { ok: true });
+    }
+
     if (req.method === "POST" && url.pathname === "/api/findings") {
       try {
         const body = await readBody(req);
