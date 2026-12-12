@@ -1,0 +1,40 @@
+name: Daily SENTINEL opportunity reports
+
+on:
+  schedule:
+    - cron: "0 11 * * *"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: sentinel-daily-opportunity-reports
+  cancel-in-progress: false
+
+jobs:
+  generate:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Generate three reports in SENTINEL AI
+        env:
+          SENTINEL_ADMIN_PASSWORD: ${{ secrets.SENTINEL_ADMIN_PASSWORD }}
+          SENTINEL_URL: https://sentinel-ia.onrender.com
+        run: |
+          set -euo pipefail
+          if [ -z "$SENTINEL_ADMIN_PASSWORD" ]; then
+            echo "Missing repository secret SENTINEL_ADMIN_PASSWORD"
+            exit 1
+          fi
+          COOKIE_JAR="$RUNNER_TEMP/sentinel-cookies.txt"
+          LOGIN_BODY="$(jq -n --arg password "$SENTINEL_ADMIN_PASSWORD" '{password: $password}')"
+          curl --fail --silent --show-error \
+            --cookie-jar "$COOKIE_JAR" \
+            -H "Content-Type: application/json" \
+            --data "$LOGIN_BODY" \
+            "$SENTINEL_URL/api/login" >/dev/null
+          curl --fail --silent --show-error \
+            --cookie "$COOKIE_JAR" \
+            -X POST \
+            "$SENTINEL_URL/api/opportunity-reports/generate"
