@@ -1,0 +1,75 @@
+<!doctype html>
+<html lang="es">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#0b1220">
+  <title>SENTINEL AI</title>
+  <link rel="stylesheet" href="/styles.css">
+  <script src="/app.js" defer></script>
+</head>
+<body>
+  <div class="shell">
+    <aside class="sidebar">
+      <div class="brand"><div class="brand-mark">S</div><div><strong>SENTINEL AI</strong><small>SECURITY WORKSPACE</small></div></div>
+      <nav><a class="active" href="#dashboard">▦ <span>Panel principal</span></a><a href="#investigations">◎ <span>Investigaciones</span></a><a href="#findings">⌁ <span>Hallazgos</span></a><a href="#assistant">✳ <span>Asistente IA</span></a></nav>
+      <div class="side-note"><span class="dot"></span> Modo de trabajo autorizado</div>
+      <button id="logout" class="logout hidden">Cerrar sesión</button>
+    </aside>
+    <main class="main">
+      <header class="topbar"><div><span class="eyebrow">CENTRO DE OPERACIONES</span><h1>Panel de seguridad</h1></div><span class="status"><i></i> Sistema local</span></header>
+      <section id="loginView" class="login-card">
+        <div class="lock-icon">⌑</div><h2>Acceso privado</h2><p>Ingresá con la contraseña de administración configurada en el servidor.</p>
+        <form id="loginForm"><label for="password">Contraseña</label><input id="password" type="password" autocomplete="current-password" required><button class="primary" type="submit">Ingresar al panel</button><p id="loginError" class="error"></p></form>
+      </section>
+      <section id="appView" class="hidden">
+        <div class="welcome"><div><h2>Tu espacio de investigación</h2><p>Organizá programas, activos autorizados y evidencia en un solo lugar.</p></div><span class="pill">● SOLO ALCANCE AUTORIZADO</span></div>
+        <div class="stats">
+          <article class="stat"><span>Investigaciones</span><strong id="statInvestigations">0</strong><small>Registradas</small></article>
+          <article class="stat"><span>Hallazgos</span><strong id="statFindings">0</strong><small>Documentados</small></article>
+          <article class="stat"><span>Informes en borrador</span><strong id="statDrafts">0</strong><small>Pendientes de revisión</small></article>
+        </div>
+        <section id="investigations" class="panel">
+          <div class="panel-head"><div><span class="eyebrow">GESTIÓN DE ACTIVOS</span><h2>Nueva investigación</h2></div></div>
+          <form id="investigationForm" class="form-grid">
+            <label>Nombre de investigación<input name="title" maxlength="160" placeholder="Ej. Revisión del programa X" required></label>
+            <label>Dominio o activo autorizado<input name="target" maxlength="300" placeholder="ejemplo.com o URL dentro del scope" required></label>
+            <label>Programa / plataforma<input name="program" maxlength="160" placeholder="Ej. HackerOne - nombre del programa"></label>
+            <label class="wide">Alcance y reglas relevantes<textarea name="scope" rows="3" placeholder="Pegá aquí los activos permitidos, exclusiones y reglas del programa"></textarea></label>
+            <label class="wide">Notas iniciales<textarea name="notes" rows="2" placeholder="Objetivo, contexto y observaciones"></textarea></label>
+            <label class="check wide"><input type="checkbox" name="authorization" required><span>Confirmo que tengo autorización para investigar este activo y que está dentro del alcance permitido.</span></label>
+            <div class="wide"><button class="primary" type="submit">＋ Guardar investigación</button><span id="investigationMessage" class="inline-message"></span></div>
+          </form>
+        </section>
+        <section class="panel">
+          <div class="panel-head"><div><span class="eyebrow">SEGUIMIENTO</span><h2>Investigaciones guardadas</h2></div></div>
+          <div id="investigationList" class="item-list"><p class="muted">Todavía no hay investigaciones.</p></div>
+        </section>
+        <section id="findings" class="panel">
+          <div class="panel-head"><div><span class="eyebrow">DOCUMENTACIÓN TÉCNICA</span><h2>Registrar un hallazgo</h2></div></div>
+          <form id="findingForm" class="form-grid">
+            <label class="wide">Investigación<select name="investigationId" id="findingInvestigation" required><option value="">Primero creá una investigación</option></select></label>
+            <label class="wide">Título del hallazgo<input name="title" maxlength="200" placeholder="Posible control de acceso insuficiente" required></label>
+            <label>Severidad<select name="severity"><option>Informational</option><option>Low</option><option>Medium</option><option>High</option><option>Critical</option></select></label>
+            <label class="wide">Descripción<textarea name="description" rows="3" placeholder="Qué observaste y por qué podría ser un problema. No incluyas datos personales." required></textarea></label>
+            <label class="wide">Evidencia<textarea name="evidence" rows="3" placeholder="Pasos seguros y reproducibles, respuesta observada, capturas redactadas, etc."></textarea></label>
+            <label class="wide">Remediación sugerida<textarea name="remediation" rows="2" placeholder="Cómo corregir el problema"></textarea></label>
+            <div class="wide"><button class="primary" type="submit">Guardar hallazgo</button><span id="findingMessage" class="inline-message"></span></div>
+          </form>
+        </section>
+        <section class="panel">
+          <div class="panel-head"><div><span class="eyebrow">BORRADORES</span><h2>Hallazgos documentados</h2></div></div>
+          <div id="findingList" class="item-list"><p class="muted">Todavía no hay hallazgos.</p></div>
+        </section>
+        <section id="assistant" class="panel assistant-panel">
+          <div class="panel-head"><div><span class="eyebrow">ASISTENCIA</span><h2>Asistente de seguridad</h2></div><span class="ai-tag">IA opcional</span></div>
+          <p class="muted">Consultá sobre análisis defensivo, reglas de alcance, revisión de código o redacción de informes. Las respuestas requieren revisión humana.</p>
+          <form id="assistantForm"><textarea name="question" rows="3" placeholder="¿Cómo puedo revisar de forma segura este fragmento de código?" required></textarea><button class="primary" type="submit">Consultar asistente</button></form>
+          <div id="assistantAnswer" class="answer hidden"></div>
+        </section>
+        <footer> SENTINEL AI · Investigación responsable · No realiza escaneos ni pruebas automáticas.</footer>
+      </section>
+    </main>
+  </div>
+</body>
+</html>
