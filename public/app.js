@@ -2,7 +2,7 @@ const $ = (selector) => document.querySelector(selector);
 const loginView = $("#loginView");
 const appView = $("#appView");
 const logoutButton = $("#logout");
-let dashboard = { investigations: [], findings: [] };
+let dashboard = { investigations: [], findings: [], activities: [] };
 
 async function api(url, options = {}) {
   const response = await fetch(url, { credentials: "same-origin", headers: { "Content-Type": "application/json", ...(options.headers || {}) }, ...options });
@@ -29,6 +29,7 @@ function render() {
   $("#statInvestigations").textContent = investigations.length;
   $("#statFindings").textContent = findings.length;
   $("#statDrafts").textContent = findings.filter(item => item.status === "draft").length;
+  renderActivities();
   $("#investigationList").innerHTML = investigations.length ? investigations.map(item => `
     <article class="item"><div><h3>${escapeHtml(item.title)}</h3><p>${escapeHtml(item.target)} · ${escapeHtml(item.program || "Sin programa indicado")}</p><p>${escapeHtml(item.scope || "Sin notas de alcance")}</p><span class="tag">AUTORIZACIÓN DECLARADA</span></div><div class="item-actions"><button class="danger" data-delete-investigation="${escapeHtml(item.id)}">Eliminar</button></div></article>`).join("") : '<p class="empty">Todavía no hay investigaciones. Registrá un activo autorizado para comenzar.</p>';
   $("#findingInvestigation").innerHTML = '<option value="">Seleccionar investigación</option>' + investigations.map(item => `<option value="${escapeHtml(item.id)}">${escapeHtml(item.title)} — ${escapeHtml(item.target)}</option>`).join("");
@@ -36,6 +37,17 @@ function render() {
     const parent = investigations.find(inv => inv.id === item.investigationId);
     return `<article class="item"><div><h3>${escapeHtml(item.title)}</h3><p>${escapeHtml(parent?.target || "Activo eliminado")} · ${escapeHtml(item.severity)}</p><p>${escapeHtml(item.description)}</p><span class="tag">BORRADOR · REVISAR EVIDENCIA</span></div><div class="item-actions"><button class="danger" data-delete-finding="${escapeHtml(item.id)}">Eliminar</button><button class="primary" data-report="${escapeHtml(item.id)}">Exportar informe</button></div></article>`;
   }).join("") : '<p class="empty">Los hallazgos que registres aparecerán aquí.</p>';
+}
+function renderActivities() {
+  const items = dashboard.activities || [];
+  const received = items.reduce((sum, item) => sum + (Number(item.paidAmount) || 0), 0);
+  const pending = items.reduce((sum, item) => sum + (item.status === "accepted" ? Math.max(0, (Number(item.rewardAmount) || 0) - (Number(item.paidAmount) || 0)) : 0), 0);
+  $("#incomeReceived").textContent = "$" + received.toFixed(2);
+  $("#incomePending").textContent = "$" + pending.toFixed(2);
+  $("#activityCount").textContent = items.length;
+  const labels = { pending: "Pendiente", submitted: "Enviado", accepted: "Aceptado" };
+  $("#activityList").innerHTML = items.length ? items.map(item => `
+    <article class="item"><div><h3>${escapeHtml(item.title)}</h3><p>${escapeHtml(item.program || "Sin programa indicado")} · ${labels[item.status] || "Pendiente"}</p><p>Recompensa confirmada: USD ${(Number(item.rewardAmount) || 0).toFixed(2)} · Recibido en PayPal: USD ${(Number(item.paidAmount) || 0).toFixed(2)}</p><p>${escapeHtml(item.receivedDate ? "Fecha de recepción: " + item.receivedDate : "Sin fecha de recepción")} ${item.notes ? "· " + escapeHtml(item.notes) : ""}</p></div><div class="item-actions"><button class="danger" data-delete-activity="${escapeHtml(item.id)}">Eliminar</button></div></article>`).join("") : '<p class="empty">Todavía no hay actividades registradas.</p>';
 }
 async function refresh() {
   dashboard = await api("/api/dashboard");
@@ -79,6 +91,19 @@ $("#findingForm").addEventListener("submit", async event => {
     await refresh();
   } catch (error) { message("#findingMessage", error.message, true); }
 });
+$("#activityForm").addEventListener("submit", async event => {
+  event.preventDefault();
+  const formElement = event.currentTarget;
+  const payload = Object.fromEntries(new FormData(formElement).entries());
+  try {
+    await api("/api/activities", { method: "POST", body: JSON.stringify(payload) });
+    formElement.reset();
+    formElement.elements.rewardAmount.value = "0";
+    formElement.elements.paidAmount.value = "0";
+    message("#activityMessage", "Actividad guardada.");
+    await refresh();
+  } catch (error) { message("#activityMessage", error.message, true); }
+});
 $("#assistantForm").addEventListener("submit", async event => {
   event.preventDefault();
   const button = event.currentTarget.querySelector("button");
@@ -97,12 +122,17 @@ document.addEventListener("click", async event => {
   const investigationId = event.target.dataset.deleteInvestigation;
   const findingId = event.target.dataset.deleteFinding;
   const reportId = event.target.dataset.report;
+  const activityId = event.target.dataset.deleteActivity;
   if (investigationId && confirm("¿Eliminar esta investigación y sus hallazgos?")) {
     await api("/api/investigations/" + encodeURIComponent(investigationId), { method: "DELETE" });
     await refresh();
   }
   if (findingId && confirm("¿Eliminar este hallazgo?")) {
     await api("/api/findings/" + encodeURIComponent(findingId), { method: "DELETE" });
+    await refresh();
+  }
+  if (activityId && confirm("¿Eliminar esta actividad del historial?")) {
+    await api("/api/activities/" + encodeURIComponent(activityId), { method: "DELETE" });
     await refresh();
   }
   if (reportId) exportReport(reportId);
