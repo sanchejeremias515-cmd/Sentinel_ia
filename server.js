@@ -214,6 +214,54 @@ const server = http.createServer(async (req, res) => {
       writeStore(store);
       return json(res, 200, { ok: true });
     }
+
+    if (req.method === "GET" && url.pathname === "/api/hackerone/programs") {
+      const username = process.env.HACKERONE_USERNAME || "";
+      const token = process.env.HACKERONE_API_TOKEN || "";
+      if (!username || !token) {
+        return json(res, 503, { error: "La conexión con HackerOne todavía no está configurada. Agregá HACKERONE_USERNAME y HACKERONE_API_TOKEN como variables privadas del servicio." });
+      }
+      try {
+        const page = Math.min(1000, Math.max(1, Number(url.searchParams.get("page") || 1)));
+        const endpoint = new URL("https://api.hackerone.com/v1/hackers/programs");
+        endpoint.searchParams.set("page[number]", String(page));
+        endpoint.searchParams.set("page[size]", "100");
+        const response = await fetch(endpoint, {
+          headers: {
+            "Authorization": "Basic " + Buffer.from(username + ":" + token).toString("base64"),
+            "Accept": "application/json"
+          },
+          signal: AbortSignal.timeout(12000)
+        });
+        const payload = await response.json().catch(() => ({}));
+        if (!response.ok) {
+          const message = response.status === 401 ? "HackerOne rechazó las credenciales. Revisá el usuario y token API." :
+            response.status === 403 ? "La API devolvió acceso denegado. Tu cuenta o token puede no tener permiso para este recurso." :
+            "HackerOne no pudo completar la consulta (HTTP " + response.status + ").";
+          return json(res, 502, { error: message });
+        }
+        const programs = (Array.isArray(payload.data) ? payload.data : []).map(item => {
+          const a = item.attributes || {};
+          const handle = clean(a.handle, 120);
+          return {
+            id: String(item.id || ""),
+            handle,
+            name: clean(a.name || handle, 160),
+            url: "https://hackerone.com/" + encodeURIComponent(handle),
+            state: clean(a.state, 80),
+            submissionState: clean(a.submission_state, 80),
+            offersBounties: a.offers_bounties === true,
+            openScope: a.open_scope === true,
+            fastPayments: a.fast_payments === true,
+            safeHarbor: a.gold_standard_safe_harbor === true
+          };
+        }).filter(item => item.handle);
+        return json(res, 200, { programs, page, count: programs.length, source: "HackerOne Hacker API" });
+      } catch (error) {
+        return json(res, 502, { error: "No se pudo conectar con HackerOne. Intentá nuevamente más tarde." });
+      }
+    }
+
     if (req.method === "POST" && url.pathname === "/api/assistant") {
       try {
         const body = await readBody(req);
