@@ -39,9 +39,9 @@ function loadEnvFile() {
 function readStore() {
   try {
     const value = JSON.parse(fs.readFileSync(DB_FILE, "utf8"));
-    return { investigations: Array.isArray(value.investigations) ? value.investigations : [], findings: Array.isArray(value.findings) ? value.findings : [], activities: Array.isArray(value.activities) ? value.activities : [] };
+    return { investigations: Array.isArray(value.investigations) ? value.investigations : [], findings: Array.isArray(value.findings) ? value.findings : [], activities: Array.isArray(value.activities) ? value.activities : [], opportunityReports: Array.isArray(value.opportunityReports) ? value.opportunityReports : [] };
   } catch {
-    return { investigations: [], findings: [], activities: [] };
+    return { investigations: [], findings: [], activities: [], opportunityReports: [] };
   }
 }
 function writeStore(data) {
@@ -316,6 +316,64 @@ const server = http.createServer(async (req, res) => {
       }
     }
 
+
+
+    if (req.method === "GET" && url.pathname === "/api/opportunity-reports") {
+      return json(res, 200, { reports: store.opportunityReports });
+    }
+    if (req.method === "POST" && url.pathname === "/api/opportunity-reports/generate") {
+      const username = process.env.HACKERONE_USERNAME || "";
+      const token = process.env.HACKERONE_API_TOKEN || "";
+      if (!username || !token) return json(res, 503, { error: "Primero hay que configurar la conexión con HackerOne." });
+      try {
+        const endpoint = new URL("https://api.hackerone.com/v1/hackers/programs");
+        endpoint.searchParams.set("page[number]", "1");
+        endpoint.searchParams.set("page[size]", "100");
+        const response = await fetch(endpoint, {
+          headers: { "Authorization": "Basic " + Buffer.from(username + ":" + token).toString("base64"), "Accept": "application/json" },
+          signal: AbortSignal.timeout(15000)
+        });
+        const payload = await response.json().catch(() => ({}));
+        if (!response.ok) return json(res, 502, { error: response.status === 401 ? "HackerOne rechazó las credenciales." : "HackerOne no pudo cargar programas (HTTP " + response.status + ")." });
+        const candidates = (Array.isArray(payload.data) ? payload.data : []).map(item => {
+          const a = item.attributes || {};
+          const handle = clean(a.handle, 120);
+          const name = clean(a.name || handle, 160);
+          const score = (a.offers_bounties === true ? 3 : 0) + (a.gold_standard_safe_harbor === true ? 2 : 0) + (a.open_scope === true ? 1 : 0) + (a.fast_payments === true ? 1 : 0);
+          return { handle, name, score, state: clean(a.submission_state || a.state, 80), offersBounties: a.offers_bounties === true, openScope: a.open_scope === true, safeHarbor: a.gold_standard_safe_harbor === true, fastPayments: a.fast_payments === true };
+        }).filter(item => item.handle && item.offersBounties && (!item.state || /open|active/i.test(item.state)))
+          .sort((a, b) => b.score - a.score || a.name.localeCompare(b.name)).slice(0, 3);
+        if (!candidates.length) return json(res, 404, { error: "No se encontraron programas activos con recompensas en la primera página de tu cuenta." });
+        const reports = candidates.map(item => ({
+          id: id(),
+          title: "Informe preliminar: " + item.name,
+          company: item.name,
+          program: "HackerOne — @" + item.handle,
+          url: "https://hackerone.com/" + encodeURIComponent(item.handle),
+          status: "Preliminar — validar política y scope",
+          generatedAt: new Date().toISOString(),
+          content: [
+            "PROGRAMA: " + item.name + " (@" + item.handle + ")",
+            "FUENTE: API oficial de HackerOne (datos de listado; no se descargó ni verificó la política completa).",
+            "ESTADO INFORMADO POR API: " + (item.state || "No informado"),
+            "SEÑALES: Recompensas: sí. Alcance abierto: " + (item.openScope ? "sí" : "no indicado") + ". Safe Harbor: " + (item.safeHarbor ? "indicado" : "no indicado") + ". Pagos rápidos: " + (item.fastPayments ? "indicados" : "no indicados") + ".",
+            "",
+            "ALCANCE Y REGLAS: Pendiente. Abrí el enlace oficial y comprobá manualmente activos in-scope, exclusiones, técnicas prohibidas, límites de automatización, requisitos de cuenta y elegibilidad territorial.",
+            "",
+            "PLAN DE REVISIÓN SEGURA: 1) Leer la política vigente y guardar su fecha. 2) Elegir únicamente un activo expresamente incluido. 3) Revisar código o configuraciones propias y documentación pública permitida. 4) Preparar pruebas manuales no destructivas sólo si la política las permite. 5) Registrar evidencia mínima, redactada y reproducible.",
+            "",
+            "NO REALIZADO: No se visitó el objetivo, no se escaneó, no se enviaron solicitudes de prueba y no se detectaron vulnerabilidades.",
+            "",
+            "PRÓXIMO PASO: Verificar el programa oficial antes de cualquier actividad. Este informe es una ficha de oportunidad, no un hallazgo ni una promesa de recompensa."
+          ].join("\n")
+        }));
+        store.opportunityReports = reports.concat(store.opportunityReports).slice(0, 90);
+        writeStore(store);
+        return json(res, 201, { reports, count: reports.length, source: "HackerOne API" });
+      } catch (error) {
+        return json(res, 502, { error: "No se pudieron generar los informes. Intentá nuevamente." });
+      }
+    }
 
     if (req.method === "POST" && url.pathname === "/api/agent/research") {
       try {
