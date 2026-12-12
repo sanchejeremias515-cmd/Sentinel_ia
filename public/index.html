@@ -13,7 +13,7 @@
   <div class="shell">
     <aside class="sidebar">
       <div class="brand"><div class="brand-mark">S</div><div><strong>SENTINEL AI</strong><small>SECURITY WORKSPACE</small></div></div>
-      <nav><a class="active" href="#dashboard">▦ <span>Panel principal</span></a><a href="#investigations">◎ <span>Investigaciones</span></a><a href="#findings">⌁ <span>Hallazgos</span></a><a href="#basecamp-audit">✓ <span>Auditoría Basecamp</span></a><a href="#programs">⌕ <span>Programas H1</span></a><a href="#assistant">✳ <span>Asistente IA</span></a></nav>
+      <nav><a class="active" href="#dashboard">▦ <span>Panel principal</span></a><a href="#investigations">◎ <span>Investigaciones</span></a><a href="#findings">⌁ <span>Hallazgos</span></a><a href="#basecamp-audit">✓ <span>Auditoría Basecamp</span></a><a href="#programs">⌕ <span>Programas H1</span></a><a href="#activities">＄ <span>Actividades e ingresos</span></a><a href="#assistant">✳ <span>Asistente IA</span></a></nav>
       <div class="side-note"><span class="dot"></span> Modo de trabajo autorizado</div>
       <button id="logout" class="logout hidden">Cerrar sesión</button>
     </aside>
@@ -92,7 +92,29 @@
           <div id="agentReport" class="answer hidden" aria-live="polite"></div>
           <button id="downloadAgentReport" class="hidden" type="button">Descargar informe de investigación</button>
         </section>
-\n        <section id="assistant" class="panel assistant-panel">
+\n        <section id="activities" class="panel">
+          <div class="panel-head"><div><span class="eyebrow">REGISTRO DE TRABAJOS</span><h2>Actividades e ingresos</h2></div><span class="ai-tag">Registro manual</span></div>
+          <p class="muted">Anotá cada trabajo, su estado, la recompensa confirmada y cuánto recibiste realmente en PayPal. Los importes pendientes no se suman a lo cobrado.</p>
+          <div class="stats">
+            <article class="stat"><span>Recibido en PayPal (USD)</span><strong id="incomeReceived">$0.00</strong><small>Solo pagos que registraste como recibidos</small></article>
+            <article class="stat"><span>Recompensas confirmadas pendientes (USD)</span><strong id="incomePending">$0.00</strong><small>No equivale a dinero cobrado</small></article>
+            <article class="stat"><span>Trabajos registrados</span><strong id="activityCount">0</strong><small>En todos los estados</small></article>
+          </div>
+          <form id="activityForm" class="form-grid">
+            <label>Trabajo realizado<input name="title" maxlength="200" placeholder="Ej. Informe enviado / revisión de código" required></label>
+            <label>Programa o cliente<input name="program" maxlength="160" placeholder="Ej. Databricks / HackerOne"></label>
+            <label>Estado del trabajo<select name="status"><option value="pending">Pendiente</option><option value="submitted">Enviado</option><option value="accepted">Aceptado</option></select></label>
+            <label>Recompensa confirmada (USD)<input name="rewardAmount" type="number" min="0" max="100000000" step="0.01" value="0"></label>
+            <label>Dinero recibido en PayPal (USD)<input name="paidAmount" type="number" min="0" max="100000000" step="0.01" value="0"></label>
+            <label>Fecha de recepción<input name="receivedDate" type="date"></label>
+            <label class="wide">Notas<textarea name="notes" rows="2" maxlength="1000" placeholder="Detalles opcionales; no ingreses contraseñas ni datos privados."></textarea></label>
+            <div class="wide"><button class="primary" type="submit">＋ Guardar actividad</button><span id="activityMessage" class="inline-message"></span></div>
+          </form>
+          <div class="panel-head"><div><span class="eyebrow">HISTORIAL</span><h2>Trabajos e ingresos registrados</h2></div></div>
+          <div id="activityList" class="item-list"><p class="empty">Todavía no hay actividades registradas.</p></div>
+        </section>
+
+        <section id="assistant" class="panel assistant-panel">
           <div class="panel-head"><div><span class="eyebrow">ASISTENCIA</span><h2>Asistente de seguridad</h2></div><span class="ai-tag">IA opcional</span></div>
           <p class="muted">Consultá sobre análisis defensivo, reglas de alcance, revisión de código o redacción de informes. Las respuestas requieren revisión humana.</p>
           <form id="assistantForm"><textarea name="question" rows="3" placeholder="¿Cómo puedo revisar de forma segura este fragmento de código?" required></textarea><button class="primary" type="submit">Consultar asistente</button></form>
