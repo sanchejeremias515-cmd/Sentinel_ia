@@ -1,0 +1,64 @@
+const { spawn } = require("node:child_process");
+const { createServer } = require("node:net");
+const { once } = require("node:events");
+const { test, before, after } = require("node:test");
+const assert = require("node:assert/strict");
+const os = require("node:os");
+const path = require("node:path");
+
+let child;
+let baseUrl;
+
+before(async () => {
+  const probe = createServer();
+  probe.listen(0, "127.0.0.1");
+  await once(probe, "listening");
+  const { port } = probe.address();
+  await new Promise(resolve => probe.close(resolve));
+  baseUrl = `http://127.0.0.1:${port}`;
+  child = spawn(process.execPath, ["server.js"], {
+    cwd: path.join(__dirname, ".."),
+    env: {
+      ...process.env,
+      PORT: String(port),
+      DATA_DIR: path.join(os.tmpdir(), `sentinel-test-${process.pid}`),
+      ADMIN_PASSWORD: "test-password-long-enough",
+      SESSION_SECRET: "test-session-secret-long-enough-for-tests"
+    },
+    stdio: "ignore"
+  });
+
+  let ready = false;
+  for (let i = 0; i < 40; i += 1) {
+    try {
+      const response = await fetch(`${baseUrl}/api/health`);
+      if (response.ok) { ready = true; break; }
+    } catch {}
+    await new Promise(resolve => setTimeout(resolve, 100));
+  }
+  assert.equal(ready, true, "El servidor debe iniciar para ejecutar las pruebas.");
+});
+
+after(() => {
+  if (child && !child.killed) child.kill("SIGTERM");
+});
+
+test("el endpoint de salud responde correctamente", async () => {
+  const response = await fetch(`${baseUrl}/api/health`);
+  assert.equal(response.status, 200);
+  const data = await response.json();
+  assert.equal(data.ok, true);
+  assert.equal(data.app, "SENTINEL AI");
+});
+
+test("el panel web carga la página principal", async () => {
+  const response = await fetch(baseUrl);
+  assert.equal(response.status, 200);
+  assert.match(response.headers.get("content-type"), /text\/html/);
+  assert.match(await response.text(), /SENTINEL AI/);
+});
+
+test("los datos privados requieren una sesión", async () => {
+  const response = await fetch(`${baseUrl}/api/dashboard`);
+  assert.equal(response.status, 401);
+});
