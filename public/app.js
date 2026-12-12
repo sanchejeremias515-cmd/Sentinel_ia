@@ -139,4 +139,42 @@ function exportReport(id) {
   link.click();
   URL.revokeObjectURL(link.href);
 }
+
+let hackerOnePrograms = [];
+function renderPrograms() {
+  const query = $("#programSearch").value.trim().toLowerCase();
+  const bountyOnly = $("#bountyOnly").checked;
+  const items = hackerOnePrograms.filter(item =>
+    (!bountyOnly || item.offersBounties) &&
+    (item.name.toLowerCase().includes(query) || item.handle.toLowerCase().includes(query))
+  );
+  $("#programList").innerHTML = items.length ? items.map(item =>
+    '<article class="item"><div><h3>' + escapeHtml(item.name) + '</h3><p>@' + escapeHtml(item.handle) + ' · ' + escapeHtml(item.submissionState || item.state || "Estado no informado") + '</p><p>' +
+    (item.offersBounties ? "Ofrece recompensas según la API" : "Sin recompensa indicada") + ' · ' +
+    (item.openScope ? "Alcance abierto" : "Alcance no marcado como abierto") +
+    '</p><span class="tag">REVISAR REGLAS ANTES DE PROBAR</span></div><div class="item-actions"><a class="primary" href="' +
+    escapeHtml(item.url) + '" target="_blank" rel="noopener noreferrer">Ver programa</a></div></article>'
+  ).join("") : '<p class="empty">No hay programas que coincidan con esos filtros.</p>';
+}
+$("#loadPrograms").addEventListener("click", async () => {
+  const button = $("#loadPrograms");
+  button.disabled = true;
+  button.textContent = "Consultando…";
+  message("#programMessage", "Consultando la API oficial de HackerOne…");
+  try {
+    const data = await api("/api/hackerone/programs");
+    hackerOnePrograms = data.programs || [];
+    renderPrograms();
+    message("#programMessage", "Se recibieron " + hackerOnePrograms.length + " programas. Página " + data.page + ".");
+  } catch (error) {
+    message("#programMessage", error.message, true);
+    $("#programList").innerHTML = '<p class="empty">No se pudieron cargar los programas.</p>';
+  } finally {
+    button.disabled = false;
+    button.textContent = "Consultar programas";
+  }
+});
+$("#programSearch").addEventListener("input", renderPrograms);
+$("#bountyOnly").addEventListener("change", renderPrograms);
+
 api("/api/session").then(async () => { showApp(true); await refresh(); }).catch(() => showApp(false));
