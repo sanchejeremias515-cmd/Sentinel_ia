@@ -27,6 +27,10 @@ Panel web para organizar investigaciones de Bug Bounty autorizadas, documentar h
 
 No subas el archivo `.env` ni claves reales al repositorio.
 
+## Pruebas automáticas
+
+Ejecutá `npm test` con Node.js 20 o superior. Las pruebas verifican que el servidor inicie, que la página principal cargue y que la API privada exija autenticación.
+
 ## Despliegue en Render
 
 - Crear un servicio Web Service conectado a este repositorio.
