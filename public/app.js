@@ -181,8 +181,9 @@ $("#bountyOnly").addEventListener("change", renderPrograms);
 
 api("/api/session").then(async () => { showApp(true); await refresh(); }).catch(() => showApp(false));
 
-// Flujo de oportunidades: paginación, priorización orientativa y preparación del análisis.
+// Selección por tandas: 34 oportunidades de prioridad baja, 2 media y 3 alta.
 let hackerOnePage = 1;
+const BATCH_QUOTAS = { low: 34, medium: 2, high: 3 };
 function programPriority(item) {
   let score = 0;
   if (item.offersBounties) score += 3;
@@ -193,23 +194,60 @@ function programPriority(item) {
   if (state.includes("open") || state.includes("active")) score += 1;
   return score;
 }
-renderPrograms = function() {
+function priorityBand(item) {
+  const score = programPriority(item);
+  if (score >= 6) return "high";
+  if (score >= 4) return "medium";
+  return "low";
+}
+function buildOpportunityBatch(items) {
+  const eligible = items.filter(item => item.offersBounties);
+  const groups = {
+    low: eligible.filter(item => priorityBand(item) === "low").sort((a, b) => programPriority(b) - programPriority(a) || a.name.localeCompare(b.name)),
+    medium: eligible.filter(item => priorityBand(item) === "medium").sort((a, b) => programPriority(b) - programPriority(a) || a.name.localeCompare(b.name)),
+    high: eligible.filter(item => priorityBand(item) === "high").sort((a, b) => programPriority(b) - programPriority(a) || a.name.localeCompare(b.name))
+  };
+  const selected = [
+    ...groups.low.slice(0, BATCH_QUOTAS.low).map(item => ({ ...item, batchBand: "low" })),
+    ...groups.medium.slice(0, BATCH_QUOTAS.medium).map(item => ({ ...item, batchBand: "medium" })),
+    ...groups.high.slice(0, BATCH_QUOTAS.high).map(item => ({ ...item, batchBand: "high" }))
+  ];
+  return { selected, available: { low: groups.low.length, medium: groups.medium.length, high: groups.high.length } };
+}
+function renderPrograms() {
   const query = $("#programSearch").value.trim().toLowerCase();
   const bountyOnly = $("#bountyOnly").checked;
-  const items = hackerOnePrograms.filter(item =>
+  const filtered = hackerOnePrograms.filter(item =>
     (!bountyOnly || item.offersBounties) &&
     (item.name.toLowerCase().includes(query) || item.handle.toLowerCase().includes(query))
-  ).sort((a, b) => programPriority(b) - programPriority(a) || a.name.localeCompare(b.name));
-  $("#programList").innerHTML = items.length ? items.map(item => {
-    const priority = programPriority(item);
-    const label = priority >= 6 ? "Prioridad sugerida alta" : priority >= 4 ? "Prioridad sugerida media" : "Revisar condiciones";
+  );
+  const batch = buildOpportunityBatch(hackerOnePrograms);
+  const selectedHandles = new Set(batch.selected.map(item => item.handle));
+  const summary = $("#opportunityBatchSummary");
+  if (summary) {
+    const count = band => batch.selected.filter(item => item.batchBand === band).length;
+    summary.textContent = "Tanda actual: " + count("low") + "/34 bajas · " + count("medium") + "/2 medias · " + count("high") + "/3 altas · " + batch.selected.length + "/39 total. Disponibles con recompensa: " + batch.available.low + " bajas, " + batch.available.medium + " medias y " + batch.available.high + " altas.";
+  }
+  const ordered = filtered.sort((a, b) => {
+    const order = { high: 0, medium: 1, low: 2 };
+    return order[priorityBand(a)] - order[priorityBand(b)] || programPriority(b) - programPriority(a) || a.name.localeCompare(b.name);
+  });
+  $("#programList").innerHTML = ordered.length ? ordered.map(item => {
+    const band = priorityBand(item);
+    const label = band === "high" ? "Prioridad alta" : band === "medium" ? "Prioridad media" : "Prioridad baja";
+    const inBatch = selectedHandles.has(item.handle);
     return '<article class="item"><div><h3>' + escapeHtml(item.name) + '</h3><p>@' + escapeHtml(item.handle) + ' · ' + escapeHtml(item.submissionState || item.state || "Estado no informado") + '</p><p>' +
-      (item.offersBounties ? "Ofrece recompensas según la API" : "Sin recompensa indicada") + ' · ' +
+      (item.offersBounties ? "Ofrece recompensas; importe no confirmado por esta consulta" : "Sin recompensa indicada") + ' · ' +
       (item.openScope ? "Alcance abierto" : "Alcance no marcado como abierto") + ' · ' +
-      (item.safeHarbor ? "Safe Harbor indicado" : "Safe Harbor no indicado") + '</p><span class="tag">' + label + ' · confirmar reglas oficiales</span></div><div class="item-actions"><a class="primary" href="' +
+      (item.safeHarbor ? "Safe Harbor indicado" : "Safe Harbor no indicado") + '</p><span class="tag">' + label + (inBatch ? " · INCLUIDO EN TANDA" : "") + ' · validar reglas oficiales</span></div><div class="item-actions"><a class="primary" href="' +
       escapeHtml(item.url) + '" target="_blank" rel="noopener noreferrer">Ver programa</a><button type="button" data-prepare-program="' + escapeHtml(item.handle) + '" data-program-name="' + escapeHtml(item.name) + '">Preparar análisis</button></div></article>';
   }).join("") : '<p class="empty">No hay programas que coincidan con esos filtros.</p>';
-};
+}
+const batchSummary = document.createElement("p");
+batchSummary.id = "opportunityBatchSummary";
+batchSummary.className = "inline-message";
+const programListNode = $("#programList");
+if (programListNode && !$("#opportunityBatchSummary")) programListNode.parentNode.insertBefore(batchSummary, programListNode);
 $("#loadPrograms").addEventListener("click", () => { hackerOnePage = 1; $("#nextPrograms").classList.remove("hidden"); });
 $("#nextPrograms").addEventListener("click", async () => {
   const button = $("#nextPrograms");
@@ -245,5 +283,5 @@ document.addEventListener("click", event => {
   form.elements.material.value = "";
   form.elements.authorization.checked = false;
   $("#agent").scrollIntoView({ behavior: "smooth", block: "start" });
-  message("#agentMessage", "Programa seleccionado. Abrí «Ver programa», comprobá que podés participar y copiá aquí el scope y la política oficial. SENTINEL no probará el objetivo automáticamente.");
+  message("#agentMessage", "Programa seleccionado. Abrí «Ver programa», verificá que podés participar y copiá el scope y la política oficial. SENTINEL no probará el objetivo automáticamente.");
 });
