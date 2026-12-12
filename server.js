@@ -99,7 +99,7 @@ function getSession(req) {
   const token = cookieValue(req, "sentinel_session");
   const session = token ? sessions.get(sessionKey(token)) : null;
   if (!session || session.expires < Date.now()) {
-    if (token) sessions.delete(token);
+    if (token) sessions.delete(sessionKey(token));
     return null;
   }
   session.expires = Date.now() + SESSION_TTL;
@@ -154,7 +154,8 @@ const server = http.createServer(async (req, res) => {
   if (req.method === "POST" && url.pathname === "/api/logout") {
     const token = cookieValue(req, "sentinel_session");
     if (token) sessions.delete(sessionKey(token));
-    return json(res, 200, { ok: true }, { "Set-Cookie": "sentinel_session=; HttpOnly; Secure; SameSite=Strict; Path=/; Max-Age=0" });
+    const secure = req.socket.encrypted || req.headers["x-forwarded-proto"] === "https" ? " Secure;" : "";
+    return json(res, 200, { ok: true }, { "Set-Cookie": "sentinel_session=; HttpOnly;" + secure + " SameSite=Strict; Path=/; Max-Age=0" });
   }
 
   if (url.pathname.startsWith("/api/")) {
