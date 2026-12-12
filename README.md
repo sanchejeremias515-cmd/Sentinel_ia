@@ -17,7 +17,7 @@ Panel web para organizar investigaciones de Bug Bounty autorizadas, documentar h
 
 - Node.js 20 o superior.
 - Una contraseña de administración larga.
-- Un secreto de sesión aleatorio de al menos 32 caracteres.
+- Un secreto de sesión aleatorio de al menos 32 caracteres (obligatorio; el servidor no inicia si falta o es débil).
 
 ## Ejecutar localmente
 
@@ -30,7 +30,7 @@ No subas el archivo `.env` ni claves reales al repositorio.
 
 ## Pruebas automáticas
 
-Ejecutá `npm test` con Node.js 20 o superior. Las pruebas verifican que el servidor inicie, que la página principal cargue y que la API privada exija autenticación.
+Ejecutá `npm test` con Node.js 20 o superior. Las pruebas verifican el inicio, el panel, la autenticación, la protección de origen, el cierre de sesión, la configuración segura del secreto y el comportamiento de la integración HackerOne sin credenciales.
 
 ## Despliegue en Render
 
