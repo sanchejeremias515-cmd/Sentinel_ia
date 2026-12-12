@@ -180,3 +180,70 @@ $("#programSearch").addEventListener("input", renderPrograms);
 $("#bountyOnly").addEventListener("change", renderPrograms);
 
 api("/api/session").then(async () => { showApp(true); await refresh(); }).catch(() => showApp(false));
+
+// Flujo de oportunidades: paginación, priorización orientativa y preparación del análisis.
+let hackerOnePage = 1;
+function programPriority(item) {
+  let score = 0;
+  if (item.offersBounties) score += 3;
+  if (item.safeHarbor) score += 2;
+  if (item.openScope) score += 1;
+  if (item.fastPayments) score += 1;
+  const state = String(item.submissionState || item.state || "").toLowerCase();
+  if (state.includes("open") || state.includes("active")) score += 1;
+  return score;
+}
+renderPrograms = function() {
+  const query = $("#programSearch").value.trim().toLowerCase();
+  const bountyOnly = $("#bountyOnly").checked;
+  const items = hackerOnePrograms.filter(item =>
+    (!bountyOnly || item.offersBounties) &&
+    (item.name.toLowerCase().includes(query) || item.handle.toLowerCase().includes(query))
+  ).sort((a, b) => programPriority(b) - programPriority(a) || a.name.localeCompare(b.name));
+  $("#programList").innerHTML = items.length ? items.map(item => {
+    const priority = programPriority(item);
+    const label = priority >= 6 ? "Prioridad sugerida alta" : priority >= 4 ? "Prioridad sugerida media" : "Revisar condiciones";
+    return '<article class="item"><div><h3>' + escapeHtml(item.name) + '</h3><p>@' + escapeHtml(item.handle) + ' · ' + escapeHtml(item.submissionState || item.state || "Estado no informado") + '</p><p>' +
+      (item.offersBounties ? "Ofrece recompensas según la API" : "Sin recompensa indicada") + ' · ' +
+      (item.openScope ? "Alcance abierto" : "Alcance no marcado como abierto") + ' · ' +
+      (item.safeHarbor ? "Safe Harbor indicado" : "Safe Harbor no indicado") + '</p><span class="tag">' + label + ' · confirmar reglas oficiales</span></div><div class="item-actions"><a class="primary" href="' +
+      escapeHtml(item.url) + '" target="_blank" rel="noopener noreferrer">Ver programa</a><button type="button" data-prepare-program="' + escapeHtml(item.handle) + '" data-program-name="' + escapeHtml(item.name) + '">Preparar análisis</button></div></article>';
+  }).join("") : '<p class="empty">No hay programas que coincidan con esos filtros.</p>';
+};
+$("#loadPrograms").addEventListener("click", () => { hackerOnePage = 1; $("#nextPrograms").classList.remove("hidden"); });
+$("#nextPrograms").addEventListener("click", async () => {
+  const button = $("#nextPrograms");
+  button.disabled = true;
+  button.textContent = "Cargando…";
+  try {
+    const nextPage = hackerOnePage + 1;
+    const data = await api("/api/hackerone/programs?page=" + nextPage);
+    const known = new Set(hackerOnePrograms.map(item => item.handle));
+    const fresh = (data.programs || []).filter(item => !known.has(item.handle));
+    hackerOnePrograms = hackerOnePrograms.concat(fresh);
+    hackerOnePage = nextPage;
+    renderPrograms();
+    message("#programMessage", "Página " + hackerOnePage + ": se agregaron " + fresh.length + " programas nuevos.");
+    if (!fresh.length || fresh.length < 100) button.classList.add("hidden");
+  } catch (error) {
+    message("#programMessage", error.message, true);
+  } finally {
+    button.disabled = false;
+    button.textContent = "Cargar siguiente página";
+  }
+});
+document.addEventListener("click", event => {
+  const handle = event.target.dataset.prepareProgram;
+  if (!handle) return;
+  const item = hackerOnePrograms.find(program => program.handle === handle);
+  if (!item) return;
+  const form = $("#agentForm");
+  form.elements.company.value = item.name;
+  form.elements.program.value = "HackerOne — " + item.name + " (@" + item.handle + ")";
+  form.elements.assets.value = "";
+  form.elements.policy.value = "";
+  form.elements.material.value = "";
+  form.elements.authorization.checked = false;
+  $("#agent").scrollIntoView({ behavior: "smooth", block: "start" });
+  message("#agentMessage", "Programa seleccionado. Abrí «Ver programa», comprobá que podés participar y copiá aquí el scope y la política oficial. SENTINEL no probará el objetivo automáticamente.");
+});
