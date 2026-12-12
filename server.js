@@ -262,6 +262,50 @@ const server = http.createServer(async (req, res) => {
       }
     }
 
+
+    if (req.method === "POST" && url.pathname === "/api/agent/research") {
+      try {
+        const body = await readBody(req);
+        const company = clean(body.company, 160);
+        const program = clean(body.program, 160);
+        const assets = clean(body.assets, 3000);
+        const policy = clean(body.policy, 12000);
+        const material = clean(body.material, 12000);
+        if (!company || !program || !assets || !policy) {
+          return json(res, 400, { error: "Completá empresa, programa, activos autorizados y reglas oficiales." });
+        }
+        if (body.authorization !== true) {
+          return json(res, 400, { error: "Confirmá que el programa permite esta investigación y que los activos están dentro del alcance." });
+        }
+        if (!process.env.OPENAI_API_KEY) {
+          return json(res, 503, { error: "El motor IA no está habilitado: falta OPENAI_API_KEY o crédito disponible en la cuenta de API. No se realizó ninguna investigación." });
+        }
+        const instructions = [
+          "Sos SENTINEL AI, un analista de Bug Bounty responsable. Respondé en español.",
+          "Analizá exclusivamente el texto de política, alcance y material que el usuario proporciona. No tenés navegador, no visites dominios, no envíes solicitudes HTTP, no escanees, no pruebes exploits y no interactúes con objetivos.",
+          "Las reglas del programa son restricciones obligatorias. Extraé activos permitidos, exclusiones, límites de automatización, técnicas prohibidas, requisitos de cuenta y condiciones para reportar. Si la política prohíbe automatización, indicá BLOQUEADO para toda prueba automatizada.",
+          "No inventes vulnerabilidades, evidencia, resultados, URLs ni permisos. Si faltan datos, declará qué falta. Diferenciá hipótesis de hallazgos demostrados.",
+          "Producí un informe de investigación con: empresa y programa; resumen de alcance; restricciones y técnicas bloqueadas; oportunidades de revisión no intrusiva; análisis del material aportado; hipótesis priorizadas con confianza y evidencia faltante; plan de validación manual segura; plantilla de reporte sólo si hay evidencia; recomendaciones.",
+          "No sugieras acceder a cuentas ajenas, extraer datos, persistir, evadir controles, causar interrupciones, fuerza bruta, spam ni técnicas prohibidas por la política.",
+          "No envíes reportes. Todo resultado es un borrador para revisión humana. No afirmes que investigaste el sitio real."
+        ].join("\\n");
+        const prompt = "EMPRESA: " + company + "\\nPROGRAMA: " + program + "\\nACTIVOS DECLARADOS EN SCOPE: " + assets + "\\nPOLÍTICA OFICIAL PEGADA POR EL USUARIO:\\n" + policy + "\\nMATERIAL PARA ANALIZAR (código, observaciones o evidencia redactada):\\n" + (material || "No proporcionado.");
+        const response = await fetch("https://api.openai.com/v1/responses", {
+          method: "POST",
+          headers: { "Authorization": "Bearer " + process.env.OPENAI_API_KEY, "Content-Type": "application/json" },
+          body: JSON.stringify({ model: process.env.OPENAI_MODEL || "gpt-4.1-mini", instructions, input: prompt, max_output_tokens: 3000 }),
+          signal: AbortSignal.timeout(45000)
+        });
+        const payload = await response.json().catch(() => ({}));
+        if (!response.ok) return json(res, 502, { error: payload.error?.message || "El servicio IA no pudo completar el análisis." });
+        const report = (payload.output || []).flatMap(item => item.content || []).filter(item => item.type === "output_text").map(item => item.text).join("\\n");
+        if (!report) return json(res, 502, { error: "La IA no devolvió un informe." });
+        return json(res, 200, { report, status: "draft", disclaimer: "Análisis documental del material aportado; no se visitó ni probó el objetivo." });
+      } catch (error) {
+        return json(res, 502, { error: "No se pudo completar la investigación asistida por IA." });
+      }
+    }
+
     if (req.method === "POST" && url.pathname === "/api/assistant") {
       try {
         const body = await readBody(req);
