@@ -49,6 +49,21 @@ function renderActivities() {
   $("#activityList").innerHTML = items.length ? items.map(item => `
     <article class="item"><div><h3>${escapeHtml(item.title)}</h3><p>${escapeHtml(item.program || "Sin programa indicado")} · ${labels[item.status] || "Pendiente"}</p><p>Recompensa confirmada: USD ${(Number(item.rewardAmount) || 0).toFixed(2)} · Recibido en PayPal: USD ${(Number(item.paidAmount) || 0).toFixed(2)}</p><p>${escapeHtml(item.receivedDate ? "Fecha de recepción: " + item.receivedDate : "Sin fecha de recepción")} ${item.notes ? "· " + escapeHtml(item.notes) : ""}</p></div><div class="item-actions"><button class="danger" data-delete-activity="${escapeHtml(item.id)}">Eliminar</button></div></article>`).join("") : '<p class="empty">Todavía no hay actividades registradas.</p>';
 }
+function renderOpportunityReports(items) {
+  const list = $("#opportunityReportList");
+  if (!list) return;
+  list.innerHTML = items.length ? items.map(item => `
+    <article class="item"><div><h3>${escapeHtml(item.title)}</h3><p>${escapeHtml(item.program)} · ${escapeHtml(item.status)}</p><p>${escapeHtml(item.content)}</p><p><a class="primary" href="${escapeHtml(item.url)}" target="_blank" rel="noopener noreferrer">Abrir programa oficial</a></p></div></article>`).join("") : '<p class="empty">Todavía no hay informes generados.</p>';
+}
+async function loadOpportunityReports() {
+  try {
+    const data = await api("/api/opportunity-reports");
+    renderOpportunityReports(data.reports || []);
+  } catch (error) {
+    message("#opportunityReportMessage", error.message, true);
+  }
+}
+
 async function refresh() {
   dashboard = await api("/api/dashboard");
   render();
@@ -209,7 +224,25 @@ $("#loadPrograms").addEventListener("click", async () => {
 $("#programSearch").addEventListener("input", renderPrograms);
 $("#bountyOnly").addEventListener("change", renderPrograms);
 
-api("/api/session").then(async () => { showApp(true); await refresh(); }).catch(() => showApp(false));
+
+$("#generateOpportunityReports").addEventListener("click", async () => {
+  const button = $("#generateOpportunityReports");
+  button.disabled = true;
+  button.textContent = "Generando…";
+  message("#opportunityReportMessage", "Consultando programas disponibles y preparando las fichas…");
+  try {
+    const data = await api("/api/opportunity-reports/generate", { method: "POST", body: "{}" });
+    renderOpportunityReports(data.reports || []);
+    message("#opportunityReportMessage", "Se guardaron " + data.count + " informes preliminares. Revisá cada política antes de investigar.");
+  } catch (error) {
+    message("#opportunityReportMessage", error.message, true);
+  } finally {
+    button.disabled = false;
+    button.textContent = "Generar 3 informes ahora";
+  }
+});
+
+api("/api/session").then(async () => { showApp(true); await refresh(); await loadOpportunityReports(); }).catch(() => showApp(false));
 
 // Selección por tandas: 34 oportunidades de prioridad baja, 2 media y 3 alta.
 let hackerOnePage = 1;
