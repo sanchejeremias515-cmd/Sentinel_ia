@@ -57,22 +57,24 @@ logoutButton.addEventListener("click", async () => {
 });
 $("#investigationForm").addEventListener("submit", async event => {
   event.preventDefault();
-  const form = new FormData(event.currentTarget);
+  const formElement = event.currentTarget;
+  const form = new FormData(formElement);
   const payload = Object.fromEntries(form.entries());
   payload.authorization = form.get("authorization") === "on";
   try {
     await api("/api/investigations", { method: "POST", body: JSON.stringify(payload) });
-    event.currentTarget.reset();
+    formElement.reset();
     message("#investigationMessage", "Investigación guardada.");
     await refresh();
   } catch (error) { message("#investigationMessage", error.message, true); }
 });
 $("#findingForm").addEventListener("submit", async event => {
   event.preventDefault();
-  const payload = Object.fromEntries(new FormData(event.currentTarget).entries());
+  const formElement = event.currentTarget;
+  const payload = Object.fromEntries(new FormData(formElement).entries());
   try {
     await api("/api/findings", { method: "POST", body: JSON.stringify(payload) });
-    event.currentTarget.reset();
+    formElement.reset();
     message("#findingMessage", "Hallazgo guardado como borrador.");
     await refresh();
   } catch (error) { message("#findingMessage", error.message, true); }
