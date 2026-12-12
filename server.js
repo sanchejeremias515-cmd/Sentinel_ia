@@ -326,53 +326,112 @@ const server = http.createServer(async (req, res) => {
       const token = process.env.HACKERONE_API_TOKEN || "";
       if (!username || !token) return json(res, 503, { error: "Primero hay que configurar la conexión con HackerOne." });
       try {
-        const endpoint = new URL("https://api.hackerone.com/v1/hackers/programs");
-        endpoint.searchParams.set("page[number]", "1");
-        endpoint.searchParams.set("page[size]", "100");
-        const response = await fetch(endpoint, {
-          headers: { "Authorization": "Basic " + Buffer.from(username + ":" + token).toString("base64"), "Accept": "application/json" },
-          signal: AbortSignal.timeout(15000)
-        });
-        const payload = await response.json().catch(() => ({}));
-        if (!response.ok) return json(res, 502, { error: response.status === 401 ? "HackerOne rechazó las credenciales." : "HackerOne no pudo cargar programas (HTTP " + response.status + ")." });
-        const candidates = (Array.isArray(payload.data) ? payload.data : []).map(item => {
+        const authHeaders = {
+          "Authorization": "Basic " + Buffer.from(username + ":" + token).toString("base64"),
+          "Accept": "application/json"
+        };
+        async function h1Get(pathname) {
+          const response = await fetch("https://api.hackerone.com/v1" + pathname, {
+            headers: authHeaders,
+            signal: AbortSignal.timeout(15000)
+          });
+          const data = await response.json().catch(() => ({}));
+          if (!response.ok) throw new Error("HackerOne HTTP " + response.status + " en " + pathname);
+          return data;
+        }
+        const listing = await h1Get("/hackers/programs?page%5Bnumber%5D=1&page%5Bsize%5D=100");
+        const candidates = (Array.isArray(listing.data) ? listing.data : []).map(item => {
           const a = item.attributes || {};
           const handle = clean(a.handle, 120);
           const name = clean(a.name || handle, 160);
           const score = (a.offers_bounties === true ? 3 : 0) + (a.gold_standard_safe_harbor === true ? 2 : 0) + (a.open_scope === true ? 1 : 0) + (a.fast_payments === true ? 1 : 0);
-          return { handle, name, score, state: clean(a.submission_state || a.state, 80), offersBounties: a.offers_bounties === true, openScope: a.open_scope === true, safeHarbor: a.gold_standard_safe_harbor === true, fastPayments: a.fast_payments === true };
+          return { id: String(item.id || ""), handle, name, policy: clean(a.policy, 12000), policyUpdatedAt: clean(a.updated_at, 80), score, state: clean(a.submission_state || a.state, 80), offersBounties: a.offers_bounties === true, openScope: a.open_scope === true, safeHarbor: a.gold_standard_safe_harbor === true, fastPayments: a.fast_payments === true };
         }).filter(item => item.handle && item.offersBounties && (!item.state || /open|active/i.test(item.state)))
           .filter(item => !store.opportunityReports.some(report => report.program === "HackerOne — @" + item.handle && Date.now() - Date.parse(report.generatedAt || "") < 30 * 24 * 60 * 60 * 1000))
           .sort((a, b) => b.score - a.score || a.name.localeCompare(b.name)).slice(0, 3);
         if (!candidates.length) return json(res, 404, { error: "No se encontraron programas activos con recompensas en la primera página de tu cuenta." });
-        const reports = candidates.map(item => ({
-          id: id(),
-          title: "Informe preliminar: " + item.name,
-          company: item.name,
-          program: "HackerOne — @" + item.handle,
-          url: "https://hackerone.com/" + encodeURIComponent(item.handle),
-          status: "Preliminar — validar política y scope",
-          generatedAt: new Date().toISOString(),
-          content: [
-            "PROGRAMA: " + item.name + " (@" + item.handle + ")",
-            "FUENTE: API oficial de HackerOne (datos de listado; no se descargó ni verificó la política completa).",
-            "ESTADO INFORMADO POR API: " + (item.state || "No informado"),
-            "SEÑALES: Recompensas: sí. Alcance abierto: " + (item.openScope ? "sí" : "no indicado") + ". Safe Harbor: " + (item.safeHarbor ? "indicado" : "no indicado") + ". Pagos rápidos: " + (item.fastPayments ? "indicados" : "no indicados") + ".",
+
+        const reports = [];
+        for (const item of candidates) {
+          const [detailResult, scopesResult, exclusionsResult, weaknessesResult] = await Promise.allSettled([
+            h1Get("/hackers/programs/" + encodeURIComponent(item.handle)),
+            h1Get("/hackers/programs/" + encodeURIComponent(item.handle) + "/structured_scopes?page%5Bnumber%5D=1&page%5Bsize%5D=100"),
+            h1Get("/hackers/programs/" + encodeURIComponent(item.handle) + "/scope_exclusions"),
+            h1Get("/hackers/programs/" + encodeURIComponent(item.handle) + "/weaknesses")
+          ]);
+          const detail = detailResult.status === "fulfilled" ? detailResult.value.data?.attributes || {} : {};
+          const policy = clean(detail.policy || item.policy, 12000);
+          const policyUpdatedAt = clean(detail.updated_at || item.policyUpdatedAt, 80);
+          const scopes = scopesResult.status === "fulfilled" && Array.isArray(scopesResult.value.data) ? scopesResult.value.data : [];
+          const exclusions = exclusionsResult.status === "fulfilled" && Array.isArray(exclusionsResult.value.data) ? exclusionsResult.value.data : [];
+          const weaknesses = weaknessesResult.status === "fulfilled" && Array.isArray(weaknessesResult.value.data) ? weaknessesResult.value.data : [];
+          const scopeText = scopes.map(scope => {
+            const a = scope.attributes || {};
+            return "- " + clean(a.asset_type, 80) + ": " + clean(a.asset_identifier, 500) +
+              " | envío permitido: " + (a.eligible_for_submission === true ? "sí" : "no/no indicado") +
+              " | recompensa: " + (a.eligible_for_bounty === true ? "sí" : "no/no indicado") +
+              " | severidad máxima: " + (clean(a.max_severity, 40) || "no indicada") +
+              (a.instruction ? " | instrucción: " + clean(a.instruction, 500) : "");
+          });
+          const exclusionText = exclusions.map(entry => {
+            const a = entry.attributes || {};
+            return "- " + (clean(a.category, 200) || "Exclusión") + ": " + (clean(a.details, 500) || "Sin detalle");
+          });
+          const weaknessText = weaknesses.map(entry => {
+            const a = entry.attributes || {};
+            return "- " + (clean(a.name || a.title || a.weakness, 200) || JSON.stringify(a).slice(0, 250));
+          });
+          const detailErrors = [
+            detailResult.status === "rejected" ? "detalle/política" : "",
+            scopesResult.status === "rejected" ? "activos/scope" : "",
+            exclusionsResult.status === "rejected" ? "exclusiones" : "",
+            weaknessesResult.status === "rejected" ? "categorías de debilidad" : ""
+          ].filter(Boolean);
+          const verified = Boolean(policy && scopes.length && scopesResult.status === "fulfilled");
+          const status = verified && detailErrors.length === 0 ? "Datos API consultados — revisar política antes de probar" : "INCOMPLETO — faltan datos por verificar";
+          const content = [
+            "EMPRESA / PROGRAMA: " + item.name + " (@" + item.handle + ")",
+            "ENLACE OFICIAL: https://hackerone.com/" + item.handle,
+            "FUENTE: HackerOne Hacker API. Datos obtenidos: " + new Date().toISOString(),
+            "ESTADO: " + (item.state || "No informado") + ". Recompensas: " + (item.offersBounties ? "sí, según listado" : "no indicado") + ". Safe Harbor: " + (item.safeHarbor ? "indicado" : "no indicado") + ".",
+            "POLÍTICA: " + (policy ? "texto recuperado" : "NO DISPONIBLE por API") + (policyUpdatedAt ? " | fecha de actualización informada: " + policyUpdatedAt : ""),
             "",
-            "ALCANCE Y REGLAS: Pendiente. Abrí el enlace oficial y comprobá manualmente activos in-scope, exclusiones, técnicas prohibidas, límites de automatización, requisitos de cuenta y elegibilidad territorial.",
+            "POLÍTICA OFICIAL (texto recibido de HackerOne):",
+            policy || "No se pudo recuperar la política. No iniciar pruebas.",
             "",
-            "PLAN DE REVISIÓN SEGURA: 1) Leer la política vigente y guardar su fecha. 2) Elegir únicamente un activo expresamente incluido. 3) Revisar código o configuraciones propias y documentación pública permitida. 4) Preparar pruebas manuales no destructivas sólo si la política las permite. 5) Registrar evidencia mínima, redactada y reproducible.",
+            "ACTIVOS / SCOPE ESTRUCTURADO (" + scopes.length + " registros recibidos en la primera página):",
+            ...(scopeText.length ? scopeText : ["No se pudieron verificar activos in-scope. No iniciar pruebas."]),
             "",
-            "NO REALIZADO: No se visitó el objetivo, no se escaneó, no se enviaron solicitudes de prueba y no se detectaron vulnerabilidades.",
+            "EXCLUSIONES (" + exclusions.length + " registros recibidos):",
+            ...(exclusionText.length ? exclusionText : [exclusionsResult.status === "fulfilled" ? "La API devolvió una lista vacía; revisar igualmente la política." : "No se pudieron consultar las exclusiones."]),
             "",
-            "PRÓXIMO PASO: Verificar el programa oficial antes de cualquier actividad. Este informe es una ficha de oportunidad, no un hallazgo ni una promesa de recompensa."
-          ].join("\n")
-        }));
+            "CATEGORÍAS DE DEBILIDAD DEVUELTAS (" + weaknesses.length + "):",
+            ...(weaknessText.length ? weaknessText : ["No se recuperaron categorías de debilidad; no inferir vulnerabilidades existentes."]),
+            "",
+            "REGLAS Y ELEGIBILIDAD: Revisar el texto de política anterior para técnicas prohibidas, límites de automatización, requisitos de cuenta, divulgación y elegibilidad territorial. La API no confirma automáticamente la elegibilidad personal del investigador.",
+            "VALIDACIÓN: " + status + (detailErrors.length ? " | Endpoints sin respuesta: " + detailErrors.join(", ") : ""),
+            "",
+            "POSIBLES ÁREAS DE REVISIÓN: Sólo categorías expresamente indicadas por la política y/o lista de debilidades; esto no demuestra que existan fallos en la empresa.",
+            "NO REALIZADO: No se visitaron activos, no se escaneó, no se enviaron solicitudes de prueba y no se confirmó ninguna vulnerabilidad.",
+            "PRÓXIMO PASO: Leer la política completa y confirmar manualmente que el activo y la técnica están autorizados antes de cualquier prueba. Este documento es una ficha de oportunidad, no un hallazgo ni una promesa de recompensa."
+          ].join("\n");
+          reports.push({
+            id: id(),
+            title: "Informe de oportunidad: " + item.name,
+            company: item.name,
+            program: "HackerOne — @" + item.handle,
+            url: "https://hackerone.com/" + encodeURIComponent(item.handle),
+            status,
+            verified,
+            generatedAt: new Date().toISOString(),
+            content
+          });
+        }
         store.opportunityReports = reports.concat(store.opportunityReports).slice(0, 90);
         writeStore(store);
-        return json(res, 201, { reports, count: reports.length, source: "HackerOne API" });
+        return json(res, 201, { reports, count: reports.length, source: "HackerOne Hacker API" });
       } catch (error) {
-        return json(res, 502, { error: "No se pudieron generar los informes. Intentá nuevamente." });
+        return json(res, 502, { error: "No se pudieron generar los informes: " + clean(error.message, 300) });
       }
     }
 
