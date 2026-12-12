@@ -10,6 +10,7 @@ Panel web para organizar investigaciones de Bug Bounty autorizadas, documentar h
 - Registro de hallazgos con severidad, descripción, evidencia y remediación.
 - Exportación de borradores de informe en Markdown.
 - Asistente IA opcional mediante la API de OpenAI.
+- Consulta de solo lectura de programas HackerOne mediante la Hacker API oficial (requiere credenciales API autorizadas).
 - Almacenamiento JSON local configurable mediante `DATA_DIR`.
 
 ## Requisitos
@@ -48,7 +49,7 @@ Los hallazgos son borradores: no se consideran vulnerabilidades confirmadas hast
 
 ## Integración futura
 
-La conexión oficial con HackerOne requiere revisar la disponibilidad y condiciones de su API para la cuenta y los programas correspondientes. Esta versión no inicia sesión en HackerOne, no extrae programas automáticamente ni envía informes.
+La consulta de programas usa `GET /v1/hackers/programs` de la Hacker API oficial y requiere un usuario y token API habilitados para tu cuenta. Solo consulta y muestra programas; no ejecuta pruebas ni envía informes. La API de HackerOne puede tener requisitos de plan y permisos. La disponibilidad de programas y recompensas debe verificarse en su página y reglas vigentes.
 
 ## Estado
 
