@@ -6,7 +6,7 @@
   <meta name="theme-color" content="#0b1220">
   <title>SENTINEL AI</title>
   <link rel="stylesheet" href="/styles.css">
-  <script src="/app.js" defer></script>
+  <script src="/app.js" defer></script>\n  <script src="/agent.js" defer></script>
   <script src="/audit.js" defer></script>
 </head>
 <body>
@@ -74,7 +74,23 @@
           <p id="programMessage" class="inline-message"></p>
           <div id="programList" class="item-list"><p class="empty">Conectá la API de HackerOne en las variables privadas del servidor para consultar programas.</p></div>
         </section>
-        <section id="assistant" class="panel assistant-panel">
+
+        <section id="agent" class="panel">
+          <div class="panel-head"><div><span class="eyebrow">INVESTIGACIÓN ASISTIDA</span><h2>Agente investigador SENTINEL</h2></div><span class="ai-tag">Revisión humana obligatoria</span></div>
+          <p class="muted">Pegá la política oficial y el alcance del programa. El agente analizará las reglas y el material que aportes, identificará restricciones, hipótesis y próximos pasos. No visita ni prueba sitios web.</p>
+          <form id="agentForm" class="form-grid">
+            <label>Empresa<input name="company" maxlength="160" placeholder="Nombre de la empresa" required></label>
+            <label>Programa<input name="program" maxlength="160" placeholder="Nombre del programa de HackerOne" required></label>
+            <label class="wide">Activos expresamente autorizados<textarea name="assets" rows="2" maxlength="3000" placeholder="Pegá los dominios, aplicaciones o activos que figuran en el scope oficial." required></textarea></label>
+            <label class="wide">Política y reglas oficiales<textarea name="policy" rows="5" maxlength="12000" placeholder="Pegá las reglas, exclusiones, límites y técnicas prohibidas del programa." required></textarea></label>
+            <label class="wide">Material para analizar<textarea name="material" rows="4" maxlength="12000" placeholder="Código fuente, observaciones, respuestas o evidencias redactadas. No pegues contraseñas ni tokens."></textarea></label>
+            <label class="check wide"><input type="checkbox" name="authorization" required><span>Confirmo que el programa está activo, que puedo participar y que los activos indicados están autorizados.</span></label>
+            <div class="wide"><button class="primary" type="submit" id="runAgent">Analizar programa y material</button><span id="agentMessage" class="inline-message"></span></div>
+          </form>
+          <div id="agentReport" class="answer hidden" aria-live="polite"></div>
+          <button id="downloadAgentReport" class="hidden" type="button">Descargar informe de investigación</button>
+        </section>
+\n        <section id="assistant" class="panel assistant-panel">
           <div class="panel-head"><div><span class="eyebrow">ASISTENCIA</span><h2>Asistente de seguridad</h2></div><span class="ai-tag">IA opcional</span></div>
           <p class="muted">Consultá sobre análisis defensivo, reglas de alcance, revisión de código o redacción de informes. Las respuestas requieren revisión humana.</p>
           <form id="assistantForm"><textarea name="question" rows="3" placeholder="¿Cómo puedo revisar de forma segura este fragmento de código?" required></textarea><button class="primary" type="submit">Consultar asistente</button></form>
