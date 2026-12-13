@@ -318,6 +318,81 @@ const server = http.createServer(async (req, res) => {
 
 
 
+    if (req.method === "POST" && url.pathname === "/api/hackerone/reports") {
+      try {
+        const body = await readBody(req);
+        const findingId = clean(body.findingId, 80);
+        const finding = store.findings.find(item => item.id === findingId);
+        if (!finding) return json(res, 404, { error: "No se encontró el hallazgo guardado." });
+        const investigation = store.investigations.find(item => item.id === finding.investigationId);
+        if (!investigation) return json(res, 400, { error: "No se encontró la investigación asociada." });
+        if (body.confirmedReal !== true || body.authorization !== true) {
+          return json(res, 400, { error: "Confirmá que el hallazgo es real, reproducible y que el activo y la prueba están autorizados." });
+        }
+        if (!finding.evidence || finding.evidence.trim().length < 30) {
+          return json(res, 400, { error: "Falta evidencia técnica suficiente. Completá pasos reproducibles y evidencia redactada antes de enviar." });
+        }
+        const match = String(investigation.program || "").match(/@([a-z0-9_-]+)/i);
+        if (!match) return json(res, 400, { error: "La investigación debe indicar el programa HackerOne como «HackerOne — @handle»." });
+        const username = process.env.HACKERONE_USERNAME || "";
+        const token = process.env.HACKERONE_API_TOKEN || "";
+        if (!username || !token) return json(res, 503, { error: "Falta configurar la conexión privada con HackerOne." });
+        const severity = ({ Informational: "none", Low: "low", Medium: "medium", High: "high", Critical: "critical" })[finding.severity] || "none";
+        const vulnerabilityInformation = [
+          "Activo afectado: " + investigation.target,
+          "Alcance declarado: " + (investigation.scope || "No especificado"),
+          "",
+          "Descripción:",
+          finding.description,
+          "",
+          "Evidencia y pasos de reproducción aportados:",
+          finding.evidence,
+          "",
+          "Remediación sugerida:",
+          finding.remediation || "No especificada",
+          "",
+          "Nota: reporte enviado desde SENTINEL AI. Verificar que toda la información corresponde a pruebas propias autorizadas."
+        ].join("\n");
+        const response = await fetch("https://api.hackerone.com/v1/hackers/reports", {
+          method: "POST",
+          headers: {
+            "Authorization": "Basic " + Buffer.from(username + ":" + token).toString("base64"),
+            "Content-Type": "application/json",
+            "Accept": "application/json"
+          },
+          body: JSON.stringify({ data: { type: "report", attributes: {
+            team_handle: match[1],
+            title: finding.title,
+            vulnerability_information: vulnerabilityInformation,
+            impact: "Impacto declarado por el investigador: " + finding.description,
+            severity_rating: severity
+          } } }),
+          signal: AbortSignal.timeout(20000)
+        });
+        const payload = await response.json().catch(() => ({}));
+        if (!response.ok) {
+          const detail = payload.errors?.[0]?.detail || payload.errors?.[0]?.title || "HackerOne rechazó el envío (HTTP " + response.status + ").";
+          return json(res, 502, { error: typeof detail === "string" ? detail : JSON.stringify(detail).slice(0, 300) });
+        }
+        const report = payload.data || {};
+        const record = {
+          id: id(),
+          findingId,
+          hackeroneReportId: String(report.id || ""),
+          teamHandle: match[1],
+          title: finding.title,
+          state: report.attributes?.state || "submitted",
+          submittedAt: report.attributes?.submitted_at || new Date().toISOString()
+        };
+        store.submissions = Array.isArray(store.submissions) ? store.submissions : [];
+        store.submissions.unshift(record);
+        writeStore(store);
+        return json(res, 201, { submission: record, message: "HackerOne confirmó la creación del reporte." });
+      } catch (error) {
+        return json(res, 502, { error: "No se pudo enviar el reporte: " + clean(error.message, 250) });
+      }
+    }
+
     if (req.method === "GET" && url.pathname === "/api/opportunity-reports") {
       return json(res, 200, { reports: store.opportunityReports });
     }
