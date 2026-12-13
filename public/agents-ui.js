@@ -4,7 +4,7 @@
   const message = $("#agentsControlMessage");
   const list = $("#agentsList");
   if (!state || !list) return;
-  const labels = { paused: "EN PAUSA", authorized: "AUTORIZACIÓN REGISTRADA · MOTORES BLOQUEADOS", stopped: "DETENIDO" };
+  const labels = { paused: "EN PAUSA", authorized: "AUTORIZADO · ESPERANDO TAREA", stopped: "DETENIDO" };
   async function request(path, options = {}) {
     const response = await fetch(path, { credentials: "same-origin", headers: { "Content-Type": "application/json" }, ...options });
     const data = await response.json().catch(() => ({}));
@@ -12,7 +12,7 @@
     return data;
   }
   function render(data) {
-    state.textContent = (labels[data.mode] || "EN PAUSA") + " · EJECUCIÓN REAL: DESHABILITADA";
+    state.textContent = (labels[data.mode] || "EN PAUSA") + (data.running ? " · ANÁLISIS EN CURSO" : " · PRUEBAS A OBJETIVOS Y ENVÍOS DESHABILITADOS");
     if (Array.isArray(data.agents)) {
       list.innerHTML = data.agents.map(agent => {
         const card = document.createElement("article");
