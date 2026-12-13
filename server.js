@@ -14,6 +14,7 @@ const SESSION_SECRET = process.env.SESSION_SECRET || "";
 const SESSION_TTL = 12 * 60 * 60 * 1000;
 const sessions = new Map();
 const loginAttempts = new Map();
+let activeAgentAbortController = null;
 
 if (!ADMIN_PASSWORD || ADMIN_PASSWORD.length < 12) {
   throw new Error("Configuración insegura: ADMIN_PASSWORD debe tener al menos 12 caracteres.");
@@ -123,7 +124,7 @@ function contentType(file) {
   return ({ ".html": "text/html; charset=utf-8", ".css": "text/css; charset=utf-8", ".js": "text/javascript; charset=utf-8", ".svg": "image/svg+xml" })[path.extname(file)] || "application/octet-stream";
 }
 
-async function callGemini(instructions, input, maxOutputTokens) {
+async function callGemini(instructions, input, maxOutputTokens, abortSignal) {
   const apiKey = process.env.GEMINI_API_KEY || "";
   if (!apiKey) throw new Error("Falta GEMINI_API_KEY.");
   const model = process.env.GEMINI_MODEL || "gemini-flash-latest";
@@ -139,7 +140,7 @@ async function callGemini(instructions, input, maxOutputTokens) {
       contents: [{ role: "user", parts: [{ text: input }] }],
       generationConfig: { maxOutputTokens }
     }),
-    signal: AbortSignal.timeout(45000)
+    signal: abortSignal ? AbortSignal.any([abortSignal, AbortSignal.timeout(45000)]) : AbortSignal.timeout(45000)
   });
   const payload = await response.json().catch(() => ({}));
   if (!response.ok) {
@@ -162,7 +163,7 @@ const AGENT_STEPS = [
   { id: "writer", name: "BOT REDACTOR", instruction: "Redactá un borrador laboral claro y completo solo con datos aportados. Incluí título, resumen, activo, prerequisitos, pasos de reproducción SOLO si fueron aportados, resultado observado, resultado esperado, impacto sustentado, severidad razonada, evidencia, remediación y limitaciones. Usá 'No proporcionado / pendiente de verificar' donde falten datos. Nunca inventes evidencia ni impacto." },
   { id: "submitter", name: "BOT ENVIADOR", instruction: "Prepará un paquete de envío y checklist para revisión humana. NO envíes nada, no llames APIs de plataformas, no publiques ni compartas. Señalá campos faltantes, riesgos de scope y confirmaciones requeridas. La salida es solo un borrador pendiente de aprobación humana." }
 ];
-async function runAgentPipeline(input) {
+async function runAgentPipeline(input, abortSignal) {
   const base = [
     "EMPRESA: " + input.company,
     "PROGRAMA: " + input.program,
@@ -243,25 +244,29 @@ const server = http.createServer(async (req, res) => {
           return json(res, 400, { error: "Completá empresa, programa, activos autorizados y política oficial." });
         }
         if (input.assets.length < 10 || input.policy.length < 30) return json(res, 400, { error: "El alcance y la política necesitan más información para un análisis responsable." });
+        activeAgentAbortController = new AbortController();
+        const runController = activeAgentAbortController;
         store.agentControl = { ...store.agentControl, mode: "authorized", running: true, lastCommand: "INICIAR", updatedAt: new Date().toISOString() };
         writeStore(store);
         try {
-          const outputs = await runAgentPipeline(input);
+          const outputs = await runAgentPipeline(input, runController.signal);
           const job = { id: id(), company: input.company, program: input.program, outputs, status: "draft_pending_human_review", createdAt: new Date().toISOString(), submissionSent: false };
           store.agentJobs = Array.isArray(store.agentJobs) ? store.agentJobs : [];
           store.agentJobs.unshift(job);
           store.agentJobs = store.agentJobs.slice(0, 20);
-          store.agentControl = { ...store.agentControl, mode: "paused", running: false, lastCommand: "PAUSAR", updatedAt: new Date().toISOString() };
+          store.agentControl = { ...readStore().agentControl, mode: "paused", running: false, lastCommand: "PAUSAR", updatedAt: new Date().toISOString() };
           writeStore(store);
           return json(res, 200, { job, message: "Los cuatro agentes terminaron el análisis del material aportado. El informe quedó como borrador y no se envió." });
         } catch (error) {
-          store.agentControl = { ...store.agentControl, mode: "paused", running: false, lastCommand: "PAUSAR", updatedAt: new Date().toISOString() };
+          const latestControl = readStore().agentControl || {};
+          store.agentControl = { ...latestControl, mode: latestControl.mode === "stopped" ? "stopped" : "paused", running: false, lastCommand: latestControl.mode === "stopped" ? "DETENER" : "PAUSAR", updatedAt: new Date().toISOString() };
           store.agentErrors = Array.isArray(store.agentErrors) ? store.agentErrors : [];
           store.agentErrors.unshift({ message: clean(error.message, 300), at: new Date().toISOString() });
           writeStore(store);
           return json(res, 502, { error: "El trabajo se interrumpió de forma segura: " + clean(error.message, 250) });
         }
       } catch (error) { return json(res, 400, { error: error.message }); }
+      finally { activeAgentAbortController = null; }
     }
     if (req.method === "GET" && url.pathname === "/api/agents/jobs") {
       return json(res, 200, { jobs: Array.isArray(store.agentJobs) ? store.agentJobs : [] });
@@ -293,6 +298,7 @@ const server = http.createServer(async (req, res) => {
           const control = store.agentControl || { mode: "paused", lastCommand: "PAUSAR", updatedAt: new Date().toISOString() };
           return json(res, 200, { mode: control.mode, lastCommand: control.lastCommand, executionEnabled: false, message: "Estado consultado. Los motores de ejecución todavía no están implementados." });
         }
+        if ((command === "PAUSAR" || command === "DETENER") && activeAgentAbortController) activeAgentAbortController.abort(new Error("Ejecución cancelada por orden de la usuaria."));
         const mode = command === "INICIAR" ? "authorized" : command === "PAUSAR" ? "paused" : "stopped";
         store.agentControl = { mode, lastCommand: command, updatedAt: new Date().toISOString() };
         writeStore(store);
