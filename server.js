@@ -2,6 +2,8 @@ const http = require("node:http");
 const fs = require("node:fs");
 const path = require("node:path");
 const crypto = require("node:crypto");
+const { validateAgentInput } = require("./agents/definitions");
+const { runAgentPipeline } = require("./agents/runner");
 
 loadEnvFile();
 const PORT = Number(process.env.PORT || 3000);
@@ -14,6 +16,9 @@ const SESSION_SECRET = process.env.SESSION_SECRET || "";
 const SESSION_TTL = 12 * 60 * 60 * 1000;
 const sessions = new Map();
 const loginAttempts = new Map();
+let activeAgentAbortController = null;
+let agentRunStarting = false;
+const submissionsInFlight = new Set();
 
 if (!ADMIN_PASSWORD || ADMIN_PASSWORD.length < 12) {
   throw new Error("Configuración insegura: ADMIN_PASSWORD debe tener al menos 12 caracteres.");
@@ -39,9 +44,9 @@ function loadEnvFile() {
 function readStore() {
   try {
     const value = JSON.parse(fs.readFileSync(DB_FILE, "utf8"));
-    return { investigations: Array.isArray(value.investigations) ? value.investigations : [], findings: Array.isArray(value.findings) ? value.findings : [], activities: Array.isArray(value.activities) ? value.activities : [], opportunityReports: Array.isArray(value.opportunityReports) ? value.opportunityReports : [], submissions: Array.isArray(value.submissions) ? value.submissions : [] };
+    return { investigations: Array.isArray(value.investigations) ? value.investigations : [], findings: Array.isArray(value.findings) ? value.findings : [], activities: Array.isArray(value.activities) ? value.activities : [], opportunityReports: Array.isArray(value.opportunityReports) ? value.opportunityReports : [], submissions: Array.isArray(value.submissions) ? value.submissions : [], agentJobs: Array.isArray(value.agentJobs) ? value.agentJobs : [], agentErrors: Array.isArray(value.agentErrors) ? value.agentErrors : [], agentControl: value.agentControl && typeof value.agentControl === "object" ? value.agentControl : { mode: "paused", lastCommand: "PAUSAR", updatedAt: new Date().toISOString() } };
   } catch {
-    return { investigations: [], findings: [], activities: [], opportunityReports: [], submissions: [] };
+    return { investigations: [], findings: [], activities: [], opportunityReports: [], submissions: [], agentJobs: [], agentErrors: [], agentControl: { mode: "paused", lastCommand: "PAUSAR", updatedAt: new Date().toISOString() } };
   }
 }
 function writeStore(data) {
@@ -123,7 +128,7 @@ function contentType(file) {
   return ({ ".html": "text/html; charset=utf-8", ".css": "text/css; charset=utf-8", ".js": "text/javascript; charset=utf-8", ".svg": "image/svg+xml" })[path.extname(file)] || "application/octet-stream";
 }
 
-async function callGemini(instructions, input, maxOutputTokens) {
+async function callGemini(instructions, input, maxOutputTokens, abortSignal) {
   const apiKey = process.env.GEMINI_API_KEY || "";
   if (!apiKey) throw new Error("Falta GEMINI_API_KEY.");
   const model = process.env.GEMINI_MODEL || "gemini-flash-latest";
@@ -139,7 +144,7 @@ async function callGemini(instructions, input, maxOutputTokens) {
       contents: [{ role: "user", parts: [{ text: input }] }],
       generationConfig: { maxOutputTokens }
     }),
-    signal: AbortSignal.timeout(45000)
+    signal: abortSignal ? AbortSignal.any([abortSignal, AbortSignal.timeout(45000)]) : AbortSignal.timeout(45000)
   });
   const payload = await response.json().catch(() => ({}));
   if (!response.ok) {
@@ -154,6 +159,8 @@ async function callGemini(instructions, input, maxOutputTokens) {
   if (!answer) throw new Error("Gemini no devolvió una respuesta de texto.");
   return answer;
 }
+
+
 
 const server = http.createServer(async (req, res) => {
   const url = new URL(req.url, "http://localhost");
@@ -195,6 +202,98 @@ const server = http.createServer(async (req, res) => {
     const store = readStore();
 
     if (req.method === "GET" && url.pathname === "/api/session") return json(res, 200, { authenticated: true });
+
+
+    if (req.method === "POST" && url.pathname === "/api/agents/run") {
+      if (activeAgentAbortController || agentRunStarting) return json(res, 409, { error: "Ya hay un equipo iniciando o ejecutando una tarea. Esperá o detenelo." });
+      if (store.agentControl?.mode !== "authorized") return json(res, 409, { error: "Primero autorizá el equipo con INICIAR." });
+      if (store.agentControl?.running === true) return json(res, 409, { error: "Ya hay un trabajo en ejecución. Esperá o detenelo." });
+      agentRunStarting = true;
+      try {
+        const body = await readBody(req);
+        const validation = validateAgentInput(body);
+        if (!validation.ok) return json(res, 400, { error: validation.error });
+        const input = validation.value;
+        const latestControl = readStore().agentControl || {};
+        if (latestControl.mode !== "authorized") return json(res, 409, { error: "La autorización fue pausada o detenida antes de iniciar el trabajo." });
+        activeAgentAbortController = new AbortController();
+        const runController = activeAgentAbortController;
+        const runningStore = readStore();
+        runningStore.agentControl = { ...latestControl, mode: "authorized", running: true, lastCommand: "INICIAR", updatedAt: new Date().toISOString() };
+        writeStore(runningStore);
+        try {
+          const outputs = await runAgentPipeline(input, callGemini, runController.signal);
+          const job = { id: id(), company: input.company, program: input.program, outputs, status: "draft_pending_human_review", createdAt: new Date().toISOString(), submissionSent: false };
+          const completedStore = readStore();
+          completedStore.agentJobs = Array.isArray(completedStore.agentJobs) ? completedStore.agentJobs : [];
+          completedStore.agentJobs.unshift(job);
+          completedStore.agentJobs = completedStore.agentJobs.slice(0, 20);
+          completedStore.agentControl = { ...(completedStore.agentControl || {}), mode: "paused", running: false, lastCommand: "PAUSAR", updatedAt: new Date().toISOString() };
+          writeStore(completedStore);
+          return json(res, 200, { job, message: "Los cuatro agentes terminaron el análisis del material aportado. El informe quedó como borrador y no se envió." });
+        } catch (error) {
+          const failedStore = readStore();
+          const latestFailureControl = failedStore.agentControl || {};
+          failedStore.agentControl = { ...latestFailureControl, mode: latestFailureControl.mode === "stopped" ? "stopped" : "paused", running: false, lastCommand: latestFailureControl.mode === "stopped" ? "DETENER" : "PAUSAR", updatedAt: new Date().toISOString() };
+          failedStore.agentErrors = Array.isArray(failedStore.agentErrors) ? failedStore.agentErrors : [];
+          failedStore.agentErrors.unshift({ message: clean(error.message, 300), at: new Date().toISOString() });
+          writeStore(failedStore);
+          return json(res, 502, { error: "El trabajo se interrumpió de forma segura: " + clean(error.message, 250) });
+        }
+      } catch (error) { return json(res, 400, { error: error.message }); }
+      finally { activeAgentAbortController = null; agentRunStarting = false; }
+    }
+    if (req.method === "GET" && url.pathname === "/api/agents/jobs") {
+      return json(res, 200, { jobs: Array.isArray(store.agentJobs) ? store.agentJobs : [] });
+    }
+
+    if (req.method === "GET" && url.pathname === "/api/agents/status") {
+      const control = store.agentControl || { mode: "paused", lastCommand: "PAUSAR", updatedAt: new Date().toISOString() };
+      return json(res, 200, {
+        mode: control.mode,
+        lastCommand: control.lastCommand,
+        updatedAt: control.updatedAt,
+        executionEnabled: control.running === true,
+        targetTestingEnabled: false,
+        sendingEnabled: false,
+        running: control.running === true,
+        agents: [
+          { id: "analyst", name: "BOT ANALISTA", task: "Revisar programa, política, recompensas, alcance y exclusiones.", status: "PREPARADO" },
+          { id: "researcher", name: "BOT INVESTIGADOR", task: "Evaluar material aportado; pruebas reales requieren scope verificado y autorización.", status: "PREPARADO" },
+          { id: "writer", name: "BOT REDACTOR", task: "Preparar informes técnicos sin inventar evidencia ni impacto.", status: "PREPARADO" },
+          { id: "submitter", name: "BOT ENVIADOR", task: "Preparar el envío; nunca enviar sin aprobación humana final.", status: "BLOQUEADO POR APROBACIÓN" }
+        ]
+      });
+    }
+    if (req.method === "POST" && url.pathname === "/api/agents/control") {
+      try {
+        const body = await readBody(req);
+        const command = clean(body.command, 20).toUpperCase();
+        if (!["INICIAR", "PAUSAR", "ESTADO", "DETENER"].includes(command)) {
+          return json(res, 400, { error: "Comando no reconocido. Usá INICIAR, PAUSAR, ESTADO o DETENER." });
+        }
+        if (command === "ESTADO") {
+          const control = store.agentControl || { mode: "paused", lastCommand: "PAUSAR", updatedAt: new Date().toISOString() };
+          return json(res, 200, { mode: control.mode, lastCommand: control.lastCommand, executionEnabled: false, message: "Estado consultado. El análisis Gemini solo se ejecuta con datos pegados y orden expresa; no se prueban objetivos ni se envían informes." });
+        }
+        if ((command === "PAUSAR" || command === "DETENER") && activeAgentAbortController) activeAgentAbortController.abort(new Error("Ejecución cancelada por orden de la usuaria."));
+        const mode = command === "INICIAR" ? "authorized" : command === "PAUSAR" ? "paused" : "stopped";
+        const latestStore = readStore();
+        latestStore.agentControl = { ...(latestStore.agentControl || {}), mode, running: command === "INICIAR" ? latestStore.agentControl?.running === true : false, lastCommand: command, updatedAt: new Date().toISOString() };
+        writeStore(latestStore);
+        return json(res, 200, {
+          mode,
+          lastCommand: command,
+          executionEnabled: false,
+          message: command === "INICIAR"
+            ? "Autorización registrada. Completá el formulario del equipo y pulsá INICIAR para ejecutar el análisis Gemini."
+            : command === "PAUSAR"
+              ? "Sistema en pausa. No se ejecutan tareas."
+              : "Equipo detenido. No se ejecutan tareas."
+        });
+      } catch (error) { return json(res, 400, { error: error.message }); }
+    }
+
     if (req.method === "GET" && url.pathname === "/api/dashboard") {
       return json(res, 200, {
         investigations: store.investigations,
@@ -324,11 +423,11 @@ const server = http.createServer(async (req, res) => {
         const findingId = clean(body.findingId, 80);
         const finding = store.findings.find(item => item.id === findingId);
         if (!finding) return json(res, 404, { error: "No se encontró el hallazgo guardado." });
-        if ((store.submissions || []).some(item => item.findingId === findingId)) return json(res, 409, { error: "Este hallazgo ya tiene un envío registrado. Revisá HackerOne antes de volver a intentarlo." });
+        if ((store.submissions || []).some(item => item.findingId === findingId) || submissionsInFlight.has(findingId)) return json(res, 409, { error: "Este hallazgo ya tiene un envío registrado o en curso. Revisá HackerOne antes de volver a intentarlo." });
         const investigation = store.investigations.find(item => item.id === finding.investigationId);
         if (!investigation) return json(res, 400, { error: "No se encontró la investigación asociada." });
-        if (body.confirmedReal !== true || body.authorization !== true) {
-          return json(res, 400, { error: "Confirmá que el hallazgo es real, reproducible y que el activo y la prueba están autorizados." });
+        if (body.confirmedReal !== true || body.authorization !== true || body.approvalPhrase !== "ENVIAR A HACKERONE") {
+          return json(res, 400, { error: "Confirmá el hallazgo, la autorización y escribí la frase exacta ENVIAR A HACKERONE para aprobar el envío." });
         }
         if (!finding.evidence || finding.evidence.trim().length < 30) {
           return json(res, 400, { error: "Falta evidencia técnica suficiente. Completá pasos reproducibles y evidencia redactada antes de enviar." });
@@ -354,7 +453,10 @@ const server = http.createServer(async (req, res) => {
           "",
           "Nota: reporte enviado desde SENTINEL AI. Verificar que toda la información corresponde a pruebas propias autorizadas."
         ].join("\n");
-        const response = await fetch("https://api.hackerone.com/v1/hackers/reports", {
+        submissionsInFlight.add(findingId);
+        let response;
+        try {
+          response = await fetch("https://api.hackerone.com/v1/hackers/reports", {
           method: "POST",
           headers: {
             "Authorization": "Basic " + Buffer.from(username + ":" + token).toString("base64"),
@@ -369,7 +471,10 @@ const server = http.createServer(async (req, res) => {
             severity_rating: severity
           } } }),
           signal: AbortSignal.timeout(20000)
-        });
+          });
+        } finally {
+          submissionsInFlight.delete(findingId);
+        }
         const payload = await response.json().catch(() => ({}));
         if (!response.ok) {
           const detail = payload.errors?.[0]?.detail || payload.errors?.[0]?.title || "HackerOne rechazó el envío (HTTP " + response.status + ").";
@@ -385,9 +490,13 @@ const server = http.createServer(async (req, res) => {
           state: report.attributes?.state || "submitted",
           submittedAt: report.attributes?.submitted_at || new Date().toISOString()
         };
-        store.submissions = Array.isArray(store.submissions) ? store.submissions : [];
-        store.submissions.unshift(record);
-        writeStore(store);
+        const latestStore = readStore();
+        latestStore.submissions = Array.isArray(latestStore.submissions) ? latestStore.submissions : [];
+        if (latestStore.submissions.some(item => item.findingId === findingId)) {
+          return json(res, 409, { error: "HackerOne respondió, pero el registro ya existe. Verificá el historial antes de reintentar." });
+        }
+        latestStore.submissions.unshift(record);
+        writeStore(latestStore);
         return json(res, 201, { submission: record, message: "HackerOne confirmó la creación del reporte." });
       } catch (error) {
         return json(res, 502, { error: "No se pudo enviar el reporte: " + clean(error.message, 250) });
@@ -507,7 +616,7 @@ const server = http.createServer(async (req, res) => {
             "No enviar esta ficha como reporte de vulnerabilidad: es información del programa, no un hallazgo.",
             "No se visitaron activos, no se escaneó, no se enviaron solicitudes de prueba ni se ejecutaron exploits.",
             "No garantiza aceptación ni recompensa."
-          ].join("\\n");
+          ].join("\n");
           reports.push({
             id: id(),
             title: "Informe de oportunidad: " + item.name,
@@ -554,7 +663,7 @@ const server = http.createServer(async (req, res) => {
           "Producí un informe de investigación con: empresa y programa; resumen de alcance; restricciones y técnicas bloqueadas; oportunidades de revisión no intrusiva; análisis del material aportado; tabla de hallazgos confirmados e hipótesis separadas, ordenadas Critical, High, Medium y Low; para cada uno incluye evidencia disponible, confianza, impacto, evidencia faltante y motivo de la severidad; plan de validación manual segura; plantilla de reporte sólo si hay evidencia; recomendaciones. Incluí un resumen de conteo real por severidad y comparalo con las metas orientativas sin presentar metas como resultados.",
           "No sugieras acceder a cuentas ajenas, extraer datos, persistir, evadir controles, causar interrupciones, fuerza bruta, spam ni técnicas prohibidas por la política.",
           "No envíes reportes. Todo resultado es un borrador para revisión humana. No afirmes que investigaste el sitio real."
-        ].join("\\n");
+        ].join("\n");
         const prompt = "EMPRESA: " + company + "\\nPROGRAMA: " + program + "\\nACTIVOS DECLARADOS EN SCOPE: " + assets + "\\nPOLÍTICA OFICIAL PEGADA POR EL USUARIO:\\n" + policy + "\\nMATERIAL PARA ANALIZAR (código, observaciones o evidencia redactada):\\n" + (material || "No proporcionado.");
         let report;
         try {
@@ -586,7 +695,7 @@ const server = http.createServer(async (req, res) => {
           "Al analizar código, explicá el fragmento relevante, el posible problema, su impacto, cómo validarlo de forma segura y cómo corregirlo. Advertí si falta contexto.",
           "Al redactar informes, incluí título, resumen, activo afectado, precondiciones, pasos de reproducción seguros, impacto demostrado, evidencia redactada y recomendación. Marcá como borrador todo lo que requiera validación.",
           "No solicites ni repitas contraseñas, tokens, claves API, códigos de autenticación ni datos personales. Recordá que el usuario debe revisar y aprobar cada prueba e informe."
-        ].join("\\n"), question, 1200);
+        ].join("\n"), question, 1200);
         return json(res, 200, { answer });
       } catch (error) { return json(res, 502, { error: "Error al conectar con el asistente IA." }); }
     }

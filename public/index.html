@@ -8,6 +8,7 @@
   <link rel="stylesheet" href="/styles.css">
   <script src="/app.js" defer></script>\n  <script src="/agent.js" defer></script>
   <script src="/audit.js" defer></script>
+  <script src="/agents-ui.js" defer></script>
 </head>
 <body>
   <div class="shell">
@@ -80,6 +81,35 @@
           <p id="opportunityReportMessage" class="inline-message"></p>
           <div id="opportunityReportList" class="item-list"><p class="empty">Todavía no hay informes generados.</p></div>
           <div id="programList" class="item-list"><p class="empty">Conectá la API de HackerOne en las variables privadas del servidor para consultar programas.</p></div>
+        </section>
+
+
+        <section id="agents" class="panel">
+          <div class="panel-head"><div><span class="eyebrow">COORDINACIÓN CENTRAL</span><h2>Equipo de cuatro agentes</h2></div><span class="ai-tag">Ejecución bloqueada</span></div>
+          <p class="muted">Pegá la información oficial y el material que querés analizar. Al pulsar INICIAR, los cuatro agentes trabajarán en cadena con Gemini sobre esos datos. No visitan sitios, no escanean ni envían informes. El resultado queda como borrador para tu revisión.</p>
+          <form id="agentsJobForm" class="form-grid">
+            <label>Empresa<input name="company" maxlength="160" required placeholder="Nombre de la empresa"></label>
+            <label>Programa<input name="program" maxlength="160" required placeholder="Programa / plataforma"></label>
+            <label class="wide">Activos autorizados y alcance oficial<textarea name="assets" rows="3" maxlength="5000" required placeholder="Pegá los activos permitidos y límites exactos del programa."></textarea></label>
+            <label class="wide">Política y reglas oficiales<textarea name="policy" rows="4" maxlength="12000" required placeholder="Pegá la política, exclusiones y técnicas prohibidas."></textarea></label>
+            <label class="wide">Material y evidencia aportados<textarea name="material" rows="4" maxlength="12000" placeholder="Pegá observaciones o evidencia redactada. No incluyas contraseñas ni tokens."></textarea></label>
+            <div class="wide"><button id="agentsRunJob" class="primary" type="submit">INICIAR · ejecutar los cuatro agentes</button></div>
+          </form>
+          <div id="agentJobResults" class="item-list" aria-live="polite"></div>
+          <div id="agentControlState" class="agent-control-state" aria-live="polite">Consultando estado…</div>
+          <div class="agent-control-buttons">
+            <button id="agentsStart" class="primary" type="button">INICIAR · autorizar</button>
+            <button id="agentsPause" type="button">PAUSAR</button>
+            <button id="agentsStatus" type="button">ESTADO</button>
+            <button id="agentsStop" class="danger" type="button">DETENER</button>
+          </div>
+          <p id="agentsControlMessage" class="inline-message"></p>
+          <div id="agentsList" class="agent-grid">
+            <article class="agent-card"><strong>BOT ANALISTA</strong><span>Revisar programa, política y alcance.</span></article>
+            <article class="agent-card"><strong>BOT INVESTIGADOR</strong><span>Evaluar material autorizado.</span></article>
+            <article class="agent-card"><strong>BOT REDACTOR</strong><span>Preparar informe técnico verificable.</span></article>
+            <article class="agent-card"><strong>BOT ENVIADOR</strong><span>Requiere aprobación humana final.</span></article>
+          </div>
         </section>
 
         <section id="agent" class="panel">

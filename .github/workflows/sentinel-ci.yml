@@ -1,0 +1,33 @@
+name: SENTINEL AI CI
+
+on:
+  push:
+    branches: ["main", "feature/**"]
+  pull_request:
+    branches: ["main"]
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: "20"
+      - name: Check server syntax
+        run: node --check server.js
+      - name: Check browser scripts syntax
+        run: |
+          node --check public/app.js
+          node --check public/agent.js
+          node --check public/audit.js
+          node --check public/agents-ui.js
+          node --check agents/definitions.js
+          node --check agents/runner.js
+      - name: Run unit tests
+        run: npm test
