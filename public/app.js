@@ -35,7 +35,7 @@ function render() {
   $("#findingInvestigation").innerHTML = '<option value="">Seleccionar investigación</option>' + investigations.map(item => `<option value="${escapeHtml(item.id)}">${escapeHtml(item.title)} — ${escapeHtml(item.target)}</option>`).join("");
   $("#findingList").innerHTML = findings.length ? findings.map(item => {
     const parent = investigations.find(inv => inv.id === item.investigationId);
-    return `<article class="item"><div><h3>${escapeHtml(item.title)}</h3><p>${escapeHtml(parent?.target || "Activo eliminado")} · ${escapeHtml(item.severity)}</p><p>${escapeHtml(item.description)}</p><span class="tag">BORRADOR · REVISAR EVIDENCIA</span></div><div class="item-actions"><button class="danger" data-delete-finding="${escapeHtml(item.id)}">Eliminar</button><button class="primary" data-report="${escapeHtml(item.id)}">Exportar informe</button></div></article>`;
+    return `<article class="item"><div><h3>${escapeHtml(item.title)}</h3><p>${escapeHtml(parent?.target || "Activo eliminado")} · ${escapeHtml(item.severity)}</p><p>${escapeHtml(item.description)}</p><span class="tag">BORRADOR · REVISAR EVIDENCIA</span></div><div class="item-actions"><button class="danger" data-delete-finding="${escapeHtml(item.id)}">Eliminar</button><button class="primary" data-report="${escapeHtml(item.id)}">Exportar informe</button>${parent?.program?.match(/@([a-z0-9_-]+)/i) && item.evidence?.trim().length >= 30 ? `<button class="primary" data-send-h1="${escapeHtml(item.id)}">Enviar a HackerOne</button>` : ""}</div></article>`;
   }).join("") : '<p class="empty">Los hallazgos que registres aparecerán aquí.</p>';
 }
 function renderActivities() {
@@ -138,6 +138,7 @@ document.addEventListener("click", async event => {
   const findingId = event.target.dataset.deleteFinding;
   const reportId = event.target.dataset.report;
   const activityId = event.target.dataset.deleteActivity;
+  const sendHackerOneId = event.target.dataset.sendH1;
   if (investigationId && confirm("¿Eliminar esta investigación y sus hallazgos?")) {
     await api("/api/investigations/" + encodeURIComponent(investigationId), { method: "DELETE" });
     await refresh();
@@ -151,6 +152,27 @@ document.addEventListener("click", async event => {
     await refresh();
   }
   if (reportId) exportReport(reportId);
+  if (sendHackerOneId) {
+    const finding = dashboard.findings.find(item => item.id === sendHackerOneId);
+    const investigation = dashboard.investigations.find(item => item.id === finding?.investigationId);
+    if (!finding || !investigation) return;
+    const approved = confirm("ÚLTIMA REVISIÓN ANTES DE ENVIAR\\n\\n¿Confirmás que esta vulnerabilidad fue comprobada por vos, que la evidencia es real y que el activo y la técnica están autorizados por el programa?\\n\\nSe enviará ahora a HackerOne como reporte real. Esta acción no se puede deshacer.");
+    if (!approved) return;
+    const second = confirm("Confirmación final: enviar «" + finding.title + "» al programa " + investigation.program + "?");
+    if (!second) return;
+    const button = event.target;
+    button.disabled = true;
+    button.textContent = "Enviando…";
+    try {
+      const data = await api("/api/hackerone/reports", { method: "POST", body: JSON.stringify({ findingId: sendHackerOneId, confirmedReal: true, authorization: true }) });
+      button.textContent = "Enviado · #" + data.submission.hackeroneReportId;
+      alert(data.message + "\\nID del reporte: " + data.submission.hackeroneReportId);
+    } catch (error) {
+      button.disabled = false;
+      button.textContent = "Enviar a HackerOne";
+      alert(error.message);
+    }
+  }
 });
 function exportReport(id) {
   const finding = dashboard.findings.find(item => item.id === id);
