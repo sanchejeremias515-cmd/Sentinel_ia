@@ -8,6 +8,7 @@
   <link rel="stylesheet" href="/styles.css">
   <script src="/app.js" defer></script>\n  <script src="/agent.js" defer></script>
   <script src="/audit.js" defer></script>
+  <script src="/agents-ui.js" defer></script>
 </head>
 <body>
   <div class="shell">
@@ -80,6 +81,26 @@
           <p id="opportunityReportMessage" class="inline-message"></p>
           <div id="opportunityReportList" class="item-list"><p class="empty">Todavía no hay informes generados.</p></div>
           <div id="programList" class="item-list"><p class="empty">Conectá la API de HackerOne en las variables privadas del servidor para consultar programas.</p></div>
+        </section>
+
+
+        <section id="agents" class="panel">
+          <div class="panel-head"><div><span class="eyebrow">COORDINACIÓN CENTRAL</span><h2>Equipo de cuatro agentes</h2></div><span class="ai-tag">Ejecución bloqueada</span></div>
+          <p class="muted">Esta etapa prepara los controles y el estado persistente. Los cuatro agentes todavía no ejecutan trabajos; primero deben implementarse y probarse sus motores. Gemini no recibe tareas automáticamente.</p>
+          <div id="agentControlState" class="agent-control-state" aria-live="polite">Consultando estado…</div>
+          <div class="agent-control-buttons">
+            <button id="agentsStart" class="primary" type="button">INICIAR · autorizar</button>
+            <button id="agentsPause" type="button">PAUSAR</button>
+            <button id="agentsStatus" type="button">ESTADO</button>
+            <button id="agentsStop" class="danger" type="button">DETENER</button>
+          </div>
+          <p id="agentsControlMessage" class="inline-message"></p>
+          <div id="agentsList" class="agent-grid">
+            <article class="agent-card"><strong>BOT ANALISTA</strong><span>Revisar programa, política y alcance.</span></article>
+            <article class="agent-card"><strong>BOT INVESTIGADOR</strong><span>Evaluar material autorizado.</span></article>
+            <article class="agent-card"><strong>BOT REDACTOR</strong><span>Preparar informe técnico verificable.</span></article>
+            <article class="agent-card"><strong>BOT ENVIADOR</strong><span>Requiere aprobación humana final.</span></article>
+          </div>
         </section>
 
         <section id="agent" class="panel">
