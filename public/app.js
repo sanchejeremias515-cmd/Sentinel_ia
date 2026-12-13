@@ -160,11 +160,13 @@ document.addEventListener("click", async event => {
     if (!approved) return;
     const second = confirm("Confirmación final: enviar «" + finding.title + "» al programa " + investigation.program + "?");
     if (!second) return;
+    const approvalPhrase = prompt("Para confirmar el envío real, escribí exactamente: ENVIAR A HACKERONE");
+    if (approvalPhrase !== "ENVIAR A HACKERONE") { alert("Envío cancelado. No se envió el informe."); return; }
     const button = event.target;
     button.disabled = true;
     button.textContent = "Enviando…";
     try {
-      const data = await api("/api/hackerone/reports", { method: "POST", body: JSON.stringify({ findingId: sendHackerOneId, confirmedReal: true, authorization: true }) });
+      const data = await api("/api/hackerone/reports", { method: "POST", body: JSON.stringify({ findingId: sendHackerOneId, confirmedReal: true, authorization: true, approvalPhrase }) });
       button.textContent = "Enviado · #" + data.submission.hackeroneReportId;
       alert(data.message + "\\nID del reporte: " + data.submission.hackeroneReportId);
     } catch (error) {
