@@ -195,6 +195,49 @@ const server = http.createServer(async (req, res) => {
     const store = readStore();
 
     if (req.method === "GET" && url.pathname === "/api/session") return json(res, 200, { authenticated: true });
+
+    if (req.method === "GET" && url.pathname === "/api/agents/status") {
+      const control = store.agentControl || { mode: "paused", lastCommand: "PAUSAR", updatedAt: new Date().toISOString() };
+      return json(res, 200, {
+        mode: control.mode,
+        lastCommand: control.lastCommand,
+        updatedAt: control.updatedAt,
+        executionEnabled: false,
+        agents: [
+          { id: "analyst", name: "BOT ANALISTA", task: "Revisar programa, política, recompensas, alcance y exclusiones.", status: "PREPARADO" },
+          { id: "researcher", name: "BOT INVESTIGADOR", task: "Evaluar material aportado; pruebas reales requieren scope verificado y autorización.", status: "PREPARADO" },
+          { id: "writer", name: "BOT REDACTOR", task: "Preparar informes técnicos sin inventar evidencia ni impacto.", status: "PREPARADO" },
+          { id: "submitter", name: "BOT ENVIADOR", task: "Preparar el envío; nunca enviar sin aprobación humana final.", status: "BLOQUEADO POR APROBACIÓN" }
+        ]
+      });
+    }
+    if (req.method === "POST" && url.pathname === "/api/agents/control") {
+      try {
+        const body = await readBody(req);
+        const command = clean(body.command, 20).toUpperCase();
+        if (!["INICIAR", "PAUSAR", "ESTADO", "DETENER"].includes(command)) {
+          return json(res, 400, { error: "Comando no reconocido. Usá INICIAR, PAUSAR, ESTADO o DETENER." });
+        }
+        if (command === "ESTADO") {
+          const control = store.agentControl || { mode: "paused", lastCommand: "PAUSAR", updatedAt: new Date().toISOString() };
+          return json(res, 200, { mode: control.mode, lastCommand: control.lastCommand, executionEnabled: false, message: "Estado consultado. Los motores de ejecución todavía no están implementados." });
+        }
+        const mode = command === "INICIAR" ? "authorized" : command === "PAUSAR" ? "paused" : "stopped";
+        store.agentControl = { mode, lastCommand: command, updatedAt: new Date().toISOString() };
+        writeStore(store);
+        return json(res, 200, {
+          mode,
+          lastCommand: command,
+          executionEnabled: false,
+          message: command === "INICIAR"
+            ? "Autorización registrada. Los agentes siguen sin ejecutar tareas: falta implementar y probar sus motores."
+            : command === "PAUSAR"
+              ? "Sistema en pausa. No se ejecutan tareas."
+              : "Equipo detenido. No se ejecutan tareas."
+        });
+      } catch (error) { return json(res, 400, { error: error.message }); }
+    }
+
     if (req.method === "GET" && url.pathname === "/api/dashboard") {
       return json(res, 200, {
         investigations: store.investigations,
