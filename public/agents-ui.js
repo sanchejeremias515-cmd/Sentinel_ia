@@ -28,9 +28,34 @@
       }).map(node => { const wrapper = document.createElement("div"); wrapper.append(node); return wrapper.innerHTML; }).join("");
     }
   }
+  function renderJob(job) {
+    const results = $("#agentJobResults");
+    if (!results || !job) return;
+    results.replaceChildren();
+    const heading = document.createElement("h3");
+    heading.textContent = "Último informe · " + job.company + " · " + job.program;
+    results.append(heading);
+    const status = document.createElement("p");
+    status.textContent = "Estado: borrador pendiente de revisión humana. No enviado.";
+    results.append(status);
+    for (const agent of job.outputs || []) {
+      const article = document.createElement("article");
+      article.className = "agent-card";
+      const title = document.createElement("strong");
+      title.textContent = agent.name;
+      const output = document.createElement("pre");
+      output.style.whiteSpace = "pre-wrap";
+      output.textContent = agent.result;
+      article.append(title, output);
+      results.append(article);
+    }
+  }
   async function refresh() {
-    try { render(await request("/api/agents/status")); }
-    catch (error) { state.textContent = error.message; }
+    try {
+      render(await request("/api/agents/status"));
+      const data = await request("/api/agents/jobs");
+      if (data.jobs?.length && !$("#agentJobResults")?.children.length) renderJob(data.jobs[0]);
+    } catch (error) { state.textContent = error.message; }
   }
   async function command(value) {
     message.textContent = "Procesando " + value + "…";
@@ -51,18 +76,7 @@
     try {
       await command("INICIAR");
       const data = await request("/api/agents/run", { method: "POST", body: JSON.stringify(Object.fromEntries(new FormData(form).entries())) });
-      results.replaceChildren();
-      for (const agent of data.job.outputs || []) {
-        const article = document.createElement("article");
-        article.className = "agent-card";
-        const title = document.createElement("strong");
-        title.textContent = agent.name;
-        const output = document.createElement("pre");
-        output.style.whiteSpace = "pre-wrap";
-        output.textContent = agent.result;
-        article.append(title, output);
-        results.append(article);
-      }
+      renderJob(data.job);
       message.textContent = data.message;
       await refresh();
     } catch (error) { results.textContent = error.message; }
