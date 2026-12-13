@@ -225,6 +225,7 @@ const server = http.createServer(async (req, res) => {
 
 
     if (req.method === "POST" && url.pathname === "/api/agents/run") {
+      if (activeAgentAbortController) return json(res, 409, { error: "Ya hay un equipo ejecutando una tarea. Esperá o detenelo." });
       if (store.agentControl?.mode !== "authorized") return json(res, 409, { error: "Primero autorizá el equipo con INICIAR." });
       if (store.agentControl?.running === true) return json(res, 409, { error: "Ya hay un trabajo en ejecución. Esperá o detenelo." });
       try {
