@@ -217,7 +217,7 @@ const server = http.createServer(async (req, res) => {
         const prompt = (transcript ? "HISTORIAL RECIENTE:\n" + transcript + "\n\n" : "") + "USUARIA: " + message + "\n\nRespondé a la última solicitud.";
         const answer = await callGemini([
           "Sos SENTINEL AI, el asistente central de la usuaria. Conversá en español claro y directo, como un chat de asistencia.",
-          "Los cuatro roles internos (analista, investigador documental, redactor y preparador de envío) se coordinan detrás de esta única conversación.",
+          "Este chat conversa con Gemini. No ejecuta por sí solo el pipeline de cuatro agentes: ese trabajo requiere iniciar la función de análisis con los datos y el alcance oficial completos. No afirmes que los agentes se ejecutaron si no se ejecutó realmente ese pipeline.",
           "No afirmes haber buscado en internet, escaneado, probado objetivos, ejecutado tareas en segundo plano ni enviado informes si no se realizó realmente mediante una herramienta disponible.",
           "El investigador actual solo analiza información que la usuaria aporta; no realiza escaneos externos. No realices ni instruyas pruebas fuera de alcance, explotación destructiva, exfiltración o interrupción de servicios.",
           "No inventes vulnerabilidades, evidencias, programas, recompensas ni ganancias. No garantices pagos. El envío a una empresa siempre requiere aprobación humana explícita.",
