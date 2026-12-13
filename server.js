@@ -2,6 +2,7 @@ const http = require("node:http");
 const fs = require("node:fs");
 const path = require("node:path");
 const crypto = require("node:crypto");
+const { AGENT_STEPS, validateAgentInput } = require("./agents/definitions");
 
 loadEnvFile();
 const PORT = Number(process.env.PORT || 3000);
@@ -157,12 +158,6 @@ async function callGemini(instructions, input, maxOutputTokens, abortSignal) {
 }
 
 
-const AGENT_STEPS = [
-  { id: "analyst", name: "BOT ANALISTA", instruction: "Analizá únicamente el texto de programa y política aportado. Separá empresa/programa, estado, alcance permitido, exclusiones, límites, requisitos de reporte y datos faltantes. No afirmes haber verificado fuentes externas. Marcá explícitamente cada dato no confirmado." },
-  { id: "researcher", name: "BOT INVESTIGADOR", instruction: "Analizá únicamente el material/evidencia que la usuaria pegó. No visites dominios, no envíes solicitudes HTTP, no escanees, no ejecutes código contra objetivos, no pruebes exploits y no inventes hallazgos. Diferenciá observaciones, hipótesis y evidencia comprobada. Si no hay evidencia suficiente, decilo." },
-  { id: "writer", name: "BOT REDACTOR", instruction: "Redactá un borrador laboral claro y completo solo con datos aportados. Incluí título, resumen, activo, prerequisitos, pasos de reproducción SOLO si fueron aportados, resultado observado, resultado esperado, impacto sustentado, severidad razonada, evidencia, remediación y limitaciones. Usá 'No proporcionado / pendiente de verificar' donde falten datos. Nunca inventes evidencia ni impacto." },
-  { id: "submitter", name: "BOT ENVIADOR", instruction: "Prepará un paquete de envío y checklist para revisión humana. NO envíes nada, no llames APIs de plataformas, no publiques ni compartas. Señalá campos faltantes, riesgos de scope y confirmaciones requeridas. La salida es solo un borrador pendiente de aprobación humana." }
-];
 async function runAgentPipeline(input, abortSignal) {
   const base = [
     "EMPRESA: " + input.company,
@@ -234,17 +229,9 @@ const server = http.createServer(async (req, res) => {
       if (store.agentControl?.running === true) return json(res, 409, { error: "Ya hay un trabajo en ejecución. Esperá o detenelo." });
       try {
         const body = await readBody(req);
-        const input = {
-          company: clean(body.company, 160),
-          program: clean(body.program, 160),
-          assets: clean(body.assets, 5000),
-          policy: clean(body.policy, 12000),
-          material: clean(body.material, 12000)
-        };
-        if (!input.company || !input.program || !input.assets || !input.policy) {
-          return json(res, 400, { error: "Completá empresa, programa, activos autorizados y política oficial." });
-        }
-        if (input.assets.length < 10 || input.policy.length < 30) return json(res, 400, { error: "El alcance y la política necesitan más información para un análisis responsable." });
+        const validation = validateAgentInput(body);
+        if (!validation.ok) return json(res, 400, { error: validation.error });
+        const input = validation.value;
         activeAgentAbortController = new AbortController();
         const runController = activeAgentAbortController;
         store.agentControl = { ...store.agentControl, mode: "authorized", running: true, lastCommand: "INICIAR", updatedAt: new Date().toISOString() };
