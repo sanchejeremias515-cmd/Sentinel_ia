@@ -39,9 +39,9 @@ function loadEnvFile() {
 function readStore() {
   try {
     const value = JSON.parse(fs.readFileSync(DB_FILE, "utf8"));
-    return { investigations: Array.isArray(value.investigations) ? value.investigations : [], findings: Array.isArray(value.findings) ? value.findings : [], activities: Array.isArray(value.activities) ? value.activities : [], opportunityReports: Array.isArray(value.opportunityReports) ? value.opportunityReports : [], submissions: Array.isArray(value.submissions) ? value.submissions : [] };
+    return { investigations: Array.isArray(value.investigations) ? value.investigations : [], findings: Array.isArray(value.findings) ? value.findings : [], activities: Array.isArray(value.activities) ? value.activities : [], opportunityReports: Array.isArray(value.opportunityReports) ? value.opportunityReports : [], submissions: Array.isArray(value.submissions) ? value.submissions : [], agentControl: value.agentControl && typeof value.agentControl === "object" ? value.agentControl : { mode: "paused", lastCommand: "PAUSAR", updatedAt: new Date().toISOString() } };
   } catch {
-    return { investigations: [], findings: [], activities: [], opportunityReports: [], submissions: [] };
+    return { investigations: [], findings: [], activities: [], opportunityReports: [], submissions: [], agentControl: { mode: "paused", lastCommand: "PAUSAR", updatedAt: new Date().toISOString() } };
   }
 }
 function writeStore(data) {
