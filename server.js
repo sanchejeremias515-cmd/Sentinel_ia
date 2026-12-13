@@ -324,6 +324,7 @@ const server = http.createServer(async (req, res) => {
         const findingId = clean(body.findingId, 80);
         const finding = store.findings.find(item => item.id === findingId);
         if (!finding) return json(res, 404, { error: "No se encontró el hallazgo guardado." });
+        if ((store.submissions || []).some(item => item.findingId === findingId)) return json(res, 409, { error: "Este hallazgo ya tiene un envío registrado. Revisá HackerOne antes de volver a intentarlo." });
         const investigation = store.investigations.find(item => item.id === finding.investigationId);
         if (!investigation) return json(res, 400, { error: "No se encontró la investigación asociada." });
         if (body.confirmedReal !== true || body.authorization !== true) {
