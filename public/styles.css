@@ -75,3 +75,6 @@ input:focus,textarea:focus,select:focus{border-color:#9a78ff;box-shadow:0 0 0 3p
 .chat-compose-footer button{min-width:100px}
 .chat-bubble.pending{opacity:.65}
 @media(max-width:600px){.central-chat{min-height:78vh;padding:14px}.chat-heading .ai-tag{display:none}.chat-messages{max-height:60vh}.chat-bubble{max-width:95%}}
+
+/* Keep the product focused on the requested single-chat workspace. */
+#appView>.welcome,#appView>.stats,#appView>section:not(#central-chat),#appView>footer{display:none!important}
