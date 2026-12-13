@@ -86,7 +86,16 @@
 
         <section id="agents" class="panel">
           <div class="panel-head"><div><span class="eyebrow">COORDINACIÓN CENTRAL</span><h2>Equipo de cuatro agentes</h2></div><span class="ai-tag">Ejecución bloqueada</span></div>
-          <p class="muted">Esta etapa prepara los controles y el estado persistente. Los cuatro agentes todavía no ejecutan trabajos; primero deben implementarse y probarse sus motores. Gemini no recibe tareas automáticamente.</p>
+          <p class="muted">Pegá la información oficial y el material que querés analizar. Al pulsar INICIAR, los cuatro agentes trabajarán en cadena con Gemini sobre esos datos. No visitan sitios, no escanean ni envían informes. El resultado queda como borrador para tu revisión.</p>
+          <form id="agentsJobForm" class="form-grid">
+            <label>Empresa<input name="company" maxlength="160" required placeholder="Nombre de la empresa"></label>
+            <label>Programa<input name="program" maxlength="160" required placeholder="Programa / plataforma"></label>
+            <label class="wide">Activos autorizados y alcance oficial<textarea name="assets" rows="3" maxlength="5000" required placeholder="Pegá los activos permitidos y límites exactos del programa."></textarea></label>
+            <label class="wide">Política y reglas oficiales<textarea name="policy" rows="4" maxlength="12000" required placeholder="Pegá la política, exclusiones y técnicas prohibidas."></textarea></label>
+            <label class="wide">Material y evidencia aportados<textarea name="material" rows="4" maxlength="12000" placeholder="Pegá observaciones o evidencia redactada. No incluyas contraseñas ni tokens."></textarea></label>
+            <div class="wide"><button id="agentsRunJob" class="primary" type="submit">INICIAR · ejecutar los cuatro agentes</button></div>
+          </form>
+          <div id="agentJobResults" class="item-list" aria-live="polite"></div>
           <div id="agentControlState" class="agent-control-state" aria-live="polite">Consultando estado…</div>
           <div class="agent-control-buttons">
             <button id="agentsStart" class="primary" type="button">INICIAR · autorizar</button>
