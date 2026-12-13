@@ -49,7 +49,7 @@
       if (!response.ok) throw new Error(data.error || "No se pudo enviar el mensaje.");
       pending.remove();
       bubble("assistant", data.message.content);
-      status.textContent = "Respuesta recibida de Gemini.";
+      status.textContent = data.agentsStarted ? "Los cuatro agentes completaron el análisis documental." : "Respuesta recibida de SENTINEL.";
     } catch (error) {
       pending.remove();
       bubble("assistant", "No pude responder: " + error.message);
