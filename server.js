@@ -39,9 +39,9 @@ function loadEnvFile() {
 function readStore() {
   try {
     const value = JSON.parse(fs.readFileSync(DB_FILE, "utf8"));
-    return { investigations: Array.isArray(value.investigations) ? value.investigations : [], findings: Array.isArray(value.findings) ? value.findings : [], activities: Array.isArray(value.activities) ? value.activities : [], opportunityReports: Array.isArray(value.opportunityReports) ? value.opportunityReports : [], submissions: Array.isArray(value.submissions) ? value.submissions : [], agentControl: value.agentControl && typeof value.agentControl === "object" ? value.agentControl : { mode: "paused", lastCommand: "PAUSAR", updatedAt: new Date().toISOString() } };
+    return { investigations: Array.isArray(value.investigations) ? value.investigations : [], findings: Array.isArray(value.findings) ? value.findings : [], activities: Array.isArray(value.activities) ? value.activities : [], opportunityReports: Array.isArray(value.opportunityReports) ? value.opportunityReports : [], submissions: Array.isArray(value.submissions) ? value.submissions : [], agentJobs: Array.isArray(value.agentJobs) ? value.agentJobs : [], agentErrors: Array.isArray(value.agentErrors) ? value.agentErrors : [], agentControl: value.agentControl && typeof value.agentControl === "object" ? value.agentControl : { mode: "paused", lastCommand: "PAUSAR", updatedAt: new Date().toISOString() } };
   } catch {
-    return { investigations: [], findings: [], activities: [], opportunityReports: [], submissions: [], agentControl: { mode: "paused", lastCommand: "PAUSAR", updatedAt: new Date().toISOString() } };
+    return { investigations: [], findings: [], activities: [], opportunityReports: [], submissions: [], agentJobs: [], agentErrors: [], agentControl: { mode: "paused", lastCommand: "PAUSAR", updatedAt: new Date().toISOString() } };
   }
 }
 function writeStore(data) {
@@ -169,7 +169,7 @@ async function runAgentPipeline(input) {
     "ACTIVOS / SCOPE PEGADO POR LA USUARIA:\\n" + input.assets,
     "POLÍTICA Y REGLAS PEGADAS POR LA USUARIA:\\n" + input.policy,
     "MATERIAL / EVIDENCIA APORTADOS:\\n" + (input.material || "No se aportó material.")
-  ].join("\\n\\n");
+  ].join("\n\n");
   let context = base;
   const outputs = [];
   for (const step of AGENT_STEPS) {
@@ -621,7 +621,7 @@ const server = http.createServer(async (req, res) => {
             "No enviar esta ficha como reporte de vulnerabilidad: es información del programa, no un hallazgo.",
             "No se visitaron activos, no se escaneó, no se enviaron solicitudes de prueba ni se ejecutaron exploits.",
             "No garantiza aceptación ni recompensa."
-          ].join("\\n");
+          ].join("\n");
           reports.push({
             id: id(),
             title: "Informe de oportunidad: " + item.name,
@@ -668,7 +668,7 @@ const server = http.createServer(async (req, res) => {
           "Producí un informe de investigación con: empresa y programa; resumen de alcance; restricciones y técnicas bloqueadas; oportunidades de revisión no intrusiva; análisis del material aportado; tabla de hallazgos confirmados e hipótesis separadas, ordenadas Critical, High, Medium y Low; para cada uno incluye evidencia disponible, confianza, impacto, evidencia faltante y motivo de la severidad; plan de validación manual segura; plantilla de reporte sólo si hay evidencia; recomendaciones. Incluí un resumen de conteo real por severidad y comparalo con las metas orientativas sin presentar metas como resultados.",
           "No sugieras acceder a cuentas ajenas, extraer datos, persistir, evadir controles, causar interrupciones, fuerza bruta, spam ni técnicas prohibidas por la política.",
           "No envíes reportes. Todo resultado es un borrador para revisión humana. No afirmes que investigaste el sitio real."
-        ].join("\\n");
+        ].join("\n");
         const prompt = "EMPRESA: " + company + "\\nPROGRAMA: " + program + "\\nACTIVOS DECLARADOS EN SCOPE: " + assets + "\\nPOLÍTICA OFICIAL PEGADA POR EL USUARIO:\\n" + policy + "\\nMATERIAL PARA ANALIZAR (código, observaciones o evidencia redactada):\\n" + (material || "No proporcionado.");
         let report;
         try {
@@ -700,7 +700,7 @@ const server = http.createServer(async (req, res) => {
           "Al analizar código, explicá el fragmento relevante, el posible problema, su impacto, cómo validarlo de forma segura y cómo corregirlo. Advertí si falta contexto.",
           "Al redactar informes, incluí título, resumen, activo afectado, precondiciones, pasos de reproducción seguros, impacto demostrado, evidencia redactada y recomendación. Marcá como borrador todo lo que requiera validación.",
           "No solicites ni repitas contraseñas, tokens, claves API, códigos de autenticación ni datos personales. Recordá que el usuario debe revisar y aprobar cada prueba e informe."
-        ].join("\\n"), question, 1200);
+        ].join("\n"), question, 1200);
         return json(res, 200, { answer });
       } catch (error) { return json(res, 502, { error: "Error al conectar con el asistente IA." }); }
     }
