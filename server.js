@@ -155,6 +155,7 @@ async function callGemini(instructions, input, maxOutputTokens, abortSignal) {
     .flatMap(candidate => candidate.content?.parts || [])
     .map(part => part.text || "")
     .join("\n")
+    .replace(/\\n/g, "\n")
     .trim();
   if (!answer) throw new Error("Gemini no devolvió una respuesta de texto.");
   return answer;
