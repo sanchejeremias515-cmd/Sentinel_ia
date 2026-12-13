@@ -17,6 +17,7 @@ const SESSION_TTL = 12 * 60 * 60 * 1000;
 const sessions = new Map();
 const loginAttempts = new Map();
 let activeAgentAbortController = null;
+let agentRunStarting = false;
 
 if (!ADMIN_PASSWORD || ADMIN_PASSWORD.length < 12) {
   throw new Error("Configuración insegura: ADMIN_PASSWORD debe tener al menos 12 caracteres.");
@@ -203,17 +204,20 @@ const server = http.createServer(async (req, res) => {
 
 
     if (req.method === "POST" && url.pathname === "/api/agents/run") {
-      if (activeAgentAbortController) return json(res, 409, { error: "Ya hay un equipo ejecutando una tarea. Esperá o detenelo." });
+      if (activeAgentAbortController || agentRunStarting) return json(res, 409, { error: "Ya hay un equipo iniciando o ejecutando una tarea. Esperá o detenelo." });
       if (store.agentControl?.mode !== "authorized") return json(res, 409, { error: "Primero autorizá el equipo con INICIAR." });
       if (store.agentControl?.running === true) return json(res, 409, { error: "Ya hay un trabajo en ejecución. Esperá o detenelo." });
+      agentRunStarting = true;
       try {
         const body = await readBody(req);
         const validation = validateAgentInput(body);
         if (!validation.ok) return json(res, 400, { error: validation.error });
         const input = validation.value;
+        const latestControl = readStore().agentControl || {};
+        if (latestControl.mode !== "authorized") return json(res, 409, { error: "La autorización fue pausada o detenida antes de iniciar el trabajo." });
         activeAgentAbortController = new AbortController();
         const runController = activeAgentAbortController;
-        store.agentControl = { ...store.agentControl, mode: "authorized", running: true, lastCommand: "INICIAR", updatedAt: new Date().toISOString() };
+        store.agentControl = { ...latestControl, mode: "authorized", running: true, lastCommand: "INICIAR", updatedAt: new Date().toISOString() };
         writeStore(store);
         try {
           const outputs = await runAgentPipeline(input, callGemini, runController.signal);
@@ -233,7 +237,7 @@ const server = http.createServer(async (req, res) => {
           return json(res, 502, { error: "El trabajo se interrumpió de forma segura: " + clean(error.message, 250) });
         }
       } catch (error) { return json(res, 400, { error: error.message }); }
-      finally { activeAgentAbortController = null; }
+      finally { activeAgentAbortController = null; agentRunStarting = false; }
     }
     if (req.method === "GET" && url.pathname === "/api/agents/jobs") {
       return json(res, 200, { jobs: Array.isArray(store.agentJobs) ? store.agentJobs : [] });
@@ -417,8 +421,8 @@ const server = http.createServer(async (req, res) => {
         if ((store.submissions || []).some(item => item.findingId === findingId)) return json(res, 409, { error: "Este hallazgo ya tiene un envío registrado. Revisá HackerOne antes de volver a intentarlo." });
         const investigation = store.investigations.find(item => item.id === finding.investigationId);
         if (!investigation) return json(res, 400, { error: "No se encontró la investigación asociada." });
-        if (body.confirmedReal !== true || body.authorization !== true) {
-          return json(res, 400, { error: "Confirmá que el hallazgo es real, reproducible y que el activo y la prueba están autorizados." });
+        if (body.confirmedReal !== true || body.authorization !== true || body.approvalPhrase !== "ENVIAR A HACKERONE") {
+          return json(res, 400, { error: "Confirmá el hallazgo, la autorización y escribí la frase exacta ENVIAR A HACKERONE para aprobar el envío." });
         }
         if (!finding.evidence || finding.evidence.trim().length < 30) {
           return json(res, 400, { error: "Falta evidencia técnica suficiente. Completá pasos reproducibles y evidencia redactada antes de enviar." });
