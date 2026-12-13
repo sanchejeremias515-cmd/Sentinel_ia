@@ -217,23 +217,26 @@ const server = http.createServer(async (req, res) => {
         if (latestControl.mode !== "authorized") return json(res, 409, { error: "La autorización fue pausada o detenida antes de iniciar el trabajo." });
         activeAgentAbortController = new AbortController();
         const runController = activeAgentAbortController;
-        store.agentControl = { ...latestControl, mode: "authorized", running: true, lastCommand: "INICIAR", updatedAt: new Date().toISOString() };
-        writeStore(store);
+        const runningStore = readStore();
+        runningStore.agentControl = { ...latestControl, mode: "authorized", running: true, lastCommand: "INICIAR", updatedAt: new Date().toISOString() };
+        writeStore(runningStore);
         try {
           const outputs = await runAgentPipeline(input, callGemini, runController.signal);
           const job = { id: id(), company: input.company, program: input.program, outputs, status: "draft_pending_human_review", createdAt: new Date().toISOString(), submissionSent: false };
-          store.agentJobs = Array.isArray(store.agentJobs) ? store.agentJobs : [];
-          store.agentJobs.unshift(job);
-          store.agentJobs = store.agentJobs.slice(0, 20);
-          store.agentControl = { ...readStore().agentControl, mode: "paused", running: false, lastCommand: "PAUSAR", updatedAt: new Date().toISOString() };
-          writeStore(store);
+          const completedStore = readStore();
+          completedStore.agentJobs = Array.isArray(completedStore.agentJobs) ? completedStore.agentJobs : [];
+          completedStore.agentJobs.unshift(job);
+          completedStore.agentJobs = completedStore.agentJobs.slice(0, 20);
+          completedStore.agentControl = { ...(completedStore.agentControl || {}), mode: "paused", running: false, lastCommand: "PAUSAR", updatedAt: new Date().toISOString() };
+          writeStore(completedStore);
           return json(res, 200, { job, message: "Los cuatro agentes terminaron el análisis del material aportado. El informe quedó como borrador y no se envió." });
         } catch (error) {
-          const latestControl = readStore().agentControl || {};
-          store.agentControl = { ...latestControl, mode: latestControl.mode === "stopped" ? "stopped" : "paused", running: false, lastCommand: latestControl.mode === "stopped" ? "DETENER" : "PAUSAR", updatedAt: new Date().toISOString() };
-          store.agentErrors = Array.isArray(store.agentErrors) ? store.agentErrors : [];
-          store.agentErrors.unshift({ message: clean(error.message, 300), at: new Date().toISOString() });
-          writeStore(store);
+          const failedStore = readStore();
+          const latestFailureControl = failedStore.agentControl || {};
+          failedStore.agentControl = { ...latestFailureControl, mode: latestFailureControl.mode === "stopped" ? "stopped" : "paused", running: false, lastCommand: latestFailureControl.mode === "stopped" ? "DETENER" : "PAUSAR", updatedAt: new Date().toISOString() };
+          failedStore.agentErrors = Array.isArray(failedStore.agentErrors) ? failedStore.agentErrors : [];
+          failedStore.agentErrors.unshift({ message: clean(error.message, 300), at: new Date().toISOString() });
+          writeStore(failedStore);
           return json(res, 502, { error: "El trabajo se interrumpió de forma segura: " + clean(error.message, 250) });
         }
       } catch (error) { return json(res, 400, { error: error.message }); }
