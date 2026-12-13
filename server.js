@@ -18,6 +18,7 @@ const sessions = new Map();
 const loginAttempts = new Map();
 let activeAgentAbortController = null;
 let agentRunStarting = false;
+const submissionsInFlight = new Set();
 
 if (!ADMIN_PASSWORD || ADMIN_PASSWORD.length < 12) {
   throw new Error("Configuración insegura: ADMIN_PASSWORD debe tener al menos 12 caracteres.");
@@ -277,8 +278,9 @@ const server = http.createServer(async (req, res) => {
         }
         if ((command === "PAUSAR" || command === "DETENER") && activeAgentAbortController) activeAgentAbortController.abort(new Error("Ejecución cancelada por orden de la usuaria."));
         const mode = command === "INICIAR" ? "authorized" : command === "PAUSAR" ? "paused" : "stopped";
-        store.agentControl = { mode, lastCommand: command, updatedAt: new Date().toISOString() };
-        writeStore(store);
+        const latestStore = readStore();
+        latestStore.agentControl = { ...(latestStore.agentControl || {}), mode, running: command === "INICIAR" ? latestStore.agentControl?.running === true : false, lastCommand: command, updatedAt: new Date().toISOString() };
+        writeStore(latestStore);
         return json(res, 200, {
           mode,
           lastCommand: command,
@@ -421,7 +423,7 @@ const server = http.createServer(async (req, res) => {
         const findingId = clean(body.findingId, 80);
         const finding = store.findings.find(item => item.id === findingId);
         if (!finding) return json(res, 404, { error: "No se encontró el hallazgo guardado." });
-        if ((store.submissions || []).some(item => item.findingId === findingId)) return json(res, 409, { error: "Este hallazgo ya tiene un envío registrado. Revisá HackerOne antes de volver a intentarlo." });
+        if ((store.submissions || []).some(item => item.findingId === findingId) || submissionsInFlight.has(findingId)) return json(res, 409, { error: "Este hallazgo ya tiene un envío registrado o en curso. Revisá HackerOne antes de volver a intentarlo." });
         const investigation = store.investigations.find(item => item.id === finding.investigationId);
         if (!investigation) return json(res, 400, { error: "No se encontró la investigación asociada." });
         if (body.confirmedReal !== true || body.authorization !== true || body.approvalPhrase !== "ENVIAR A HACKERONE") {
@@ -451,7 +453,10 @@ const server = http.createServer(async (req, res) => {
           "",
           "Nota: reporte enviado desde SENTINEL AI. Verificar que toda la información corresponde a pruebas propias autorizadas."
         ].join("\n");
-        const response = await fetch("https://api.hackerone.com/v1/hackers/reports", {
+        submissionsInFlight.add(findingId);
+        let response;
+        try {
+          response = await fetch("https://api.hackerone.com/v1/hackers/reports", {
           method: "POST",
           headers: {
             "Authorization": "Basic " + Buffer.from(username + ":" + token).toString("base64"),
@@ -466,7 +471,10 @@ const server = http.createServer(async (req, res) => {
             severity_rating: severity
           } } }),
           signal: AbortSignal.timeout(20000)
-        });
+          });
+        } finally {
+          submissionsInFlight.delete(findingId);
+        }
         const payload = await response.json().catch(() => ({}));
         if (!response.ok) {
           const detail = payload.errors?.[0]?.detail || payload.errors?.[0]?.title || "HackerOne rechazó el envío (HTTP " + response.status + ").";
@@ -482,9 +490,13 @@ const server = http.createServer(async (req, res) => {
           state: report.attributes?.state || "submitted",
           submittedAt: report.attributes?.submitted_at || new Date().toISOString()
         };
-        store.submissions = Array.isArray(store.submissions) ? store.submissions : [];
-        store.submissions.unshift(record);
-        writeStore(store);
+        const latestStore = readStore();
+        latestStore.submissions = Array.isArray(latestStore.submissions) ? latestStore.submissions : [];
+        if (latestStore.submissions.some(item => item.findingId === findingId)) {
+          return json(res, 409, { error: "HackerOne respondió, pero el registro ya existe. Verificá el historial antes de reintentar." });
+        }
+        latestStore.submissions.unshift(record);
+        writeStore(latestStore);
         return json(res, 201, { submission: record, message: "HackerOne confirmó la creación del reporte." });
       } catch (error) {
         return json(res, 502, { error: "No se pudo enviar el reporte: " + clean(error.message, 250) });
