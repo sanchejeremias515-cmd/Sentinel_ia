@@ -38,8 +38,36 @@
       const data = await request("/api/agents/control", { method: "POST", body: JSON.stringify({ command: value }) });
       message.textContent = data.message;
       await refresh();
-    } catch (error) { message.textContent = error.message; }
+      return data;
+    } catch (error) { message.textContent = error.message; throw error; }
   }
+  $("#agentsJobForm")?.addEventListener("submit", async (event) => {
+    event.preventDefault();
+    const form = event.currentTarget;
+    const button = $("#agentsRunJob");
+    const results = $("#agentJobResults");
+    button.disabled = true;
+    results.textContent = "Autorizando y ejecutando los agentes en secuencia…";
+    try {
+      await command("INICIAR");
+      const data = await request("/api/agents/run", { method: "POST", body: JSON.stringify(Object.fromEntries(new FormData(form).entries())) });
+      results.replaceChildren();
+      for (const agent of data.job.outputs || []) {
+        const article = document.createElement("article");
+        article.className = "agent-card";
+        const title = document.createElement("strong");
+        title.textContent = agent.name;
+        const output = document.createElement("pre");
+        output.style.whiteSpace = "pre-wrap";
+        output.textContent = agent.result;
+        article.append(title, output);
+        results.append(article);
+      }
+      message.textContent = data.message;
+      await refresh();
+    } catch (error) { results.textContent = error.message; }
+    finally { button.disabled = false; }
+  });
   $("#agentsStart")?.addEventListener("click", () => command("INICIAR"));
   $("#agentsPause")?.addEventListener("click", () => command("PAUSAR"));
   $("#agentsStatus")?.addEventListener("click", () => command("ESTADO"));
