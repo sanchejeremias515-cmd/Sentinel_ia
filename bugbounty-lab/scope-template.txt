@@ -1,0 +1,25 @@
+PROGRAMA:
+URL DE REGLAS:
+FECHA DE REVISIÓN:
+
+ACTIVO EXACTO:
+TIPO (dominio / subdominio / IP / aplicación / API):
+EVIDENCIA DE QUE ESTÁ EN SCOPE (URL o sección de reglas):
+
+¿El programa permite reconocimiento pasivo?:
+¿Permite escaneo activo?:
+¿Permite escaneo de puertos?:
+¿Permite crawling?:
+LÍMITES DE VELOCIDAD:
+EXCLUSIONES:
+PRUEBAS PROHIBIDAS:
+VENTANA / CONDICIONES ESPECIALES:
+
+CONFIRMACIÓN:
+[ ] Leí las reglas actuales.
+[ ] El activo exacto figura en el alcance.
+[ ] La técnica prevista está permitida.
+[ ] No se afectarán usuarios ni servicios.
+[ ] No se realizarán pruebas destructivas.
+
+NOTAS (sin secretos ni datos personales):
