@@ -1,0 +1,65 @@
+{
+  "schema_version": 1,
+  "purpose": "Catálogo de herramientas oficiales para investigación Bug Bounty autorizada; no contiene copias del código de terceros.",
+  "tools": [
+    {
+      "name": "Nuclei",
+      "category": "scanner",
+      "source": "https://github.com/projectdiscovery/nuclei",
+      "purpose": "Comprobaciones basadas en plantillas; usar solo cuando el programa permita escaneo activo."
+    },
+    {
+      "name": "Nuclei Templates",
+      "category": "templates",
+      "source": "https://github.com/projectdiscovery/nuclei-templates",
+      "purpose": "Plantillas de detección; revisar cada plantilla antes de usarla."
+    },
+    {
+      "name": "Subfinder",
+      "category": "passive-recon",
+      "source": "https://github.com/projectdiscovery/subfinder",
+      "purpose": "Descubrimiento pasivo de subdominios."
+    },
+    {
+      "name": "httpx",
+      "category": "http-probing",
+      "source": "https://github.com/projectdiscovery/httpx",
+      "purpose": "Identificación de servicios HTTP(S); comprobar límites del programa."
+    },
+    {
+      "name": "Katana",
+      "category": "crawler",
+      "source": "https://github.com/projectdiscovery/katana",
+      "purpose": "Rastreo web; limitar profundidad y velocidad según las reglas."
+    },
+    {
+      "name": "Naabu",
+      "category": "port-discovery",
+      "source": "https://github.com/projectdiscovery/naabu",
+      "purpose": "Descubrimiento de puertos; solo si el programa lo autoriza expresamente."
+    },
+    {
+      "name": "OWASP ZAP",
+      "category": "web-security-testing",
+      "source": "https://github.com/zaproxy/zaproxy",
+      "purpose": "Análisis web; comenzar en modo pasivo y configurar alcance/contexto."
+    },
+    {
+      "name": "OWASP Amass",
+      "category": "attack-surface-mapping",
+      "source": "https://github.com/owasp-amass/amass",
+      "purpose": "Mapeo de superficie de ataque; priorizar modos pasivos."
+    }
+  ],
+  "result_labels": {
+    "red": "Crítico confirmado",
+    "orange": "Alto confirmado",
+    "yellow": "Posible; pendiente de validación",
+    "green": "Sin vulnerabilidad identificada"
+  },
+  "report_status": [
+    "No preparado",
+    "Borrador",
+    "Enviado con comprobante"
+  ]
+}
